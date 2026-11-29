@@ -38,6 +38,12 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error("Dữ liệu đã tồn tại hoặc xung đột ràng buộc hệ thống"));
     }
 
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBadRequestException(BadRequestException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
     @ExceptionHandler(InvalidOtpException.class)
     public ResponseEntity<ApiResponse<Void>> handleInvalidOtpException(InvalidOtpException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)

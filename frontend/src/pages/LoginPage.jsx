@@ -8,7 +8,8 @@ export default function LoginPage() {
   const { isAuthenticated, isLoading: isAuthBootstrapping, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTo = location.state?.from?.pathname || '/';
+  const from = location.state?.from;
+  const redirectTo = from ? `${from.pathname || '/'}${from.search || ''}` : '/';
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');

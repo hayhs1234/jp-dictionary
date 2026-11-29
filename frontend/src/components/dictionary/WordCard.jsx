@@ -1,10 +1,8 @@
-import { useState } from 'react';
 import Icon from '../common/Icon.jsx';
 import KanjiCard from './KanjiCard.jsx';
+import AddToFlashcardControl from './AddToFlashcardControl.jsx';
 
 export default function WordCard({ word, isLoading = false }) {
-  const [deckMenuOpen, setDeckMenuOpen] = useState(false);
-  const [selectedDeck, setSelectedDeck] = useState('Từ vựng N3-N2, Thiên nhiên');
 
   const handleSpeak = (text) => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window && text) {
@@ -80,10 +78,12 @@ export default function WordCard({ word, isLoading = false }) {
   } = word;
 
   return (
-    <article className="bg-surface-container-lowest border border-surface-container-high rounded-xl p-space-lg shadow-sm relative overflow-hidden">
+    <article className="bg-surface-container-lowest border border-surface-container-high rounded-xl p-space-lg shadow-sm relative">
       {/* Subtle Japanese Watermark Kanji in Corner */}
-      <div className="absolute -right-6 -bottom-8 select-none pointer-events-none opacity-5 font-kanji-headline text-[130px] text-on-surface">
-        {kanji || hiragana}
+      <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none select-none">
+        <div className="absolute -right-6 -bottom-8 opacity-5 font-kanji-headline text-[130px] text-on-surface">
+          {kanji || hiragana}
+        </div>
       </div>
 
       {/* Header & Kanji Meta */}
@@ -153,52 +153,8 @@ export default function WordCard({ word, isLoading = false }) {
             )}
           </div>
 
-          {/* Add to Flashcard Button with Dropdown picker */}
-          <div className="relative inline-flex rounded-lg shadow-sm">
-            <button
-              type="button"
-              className="bg-primary hover:bg-primary-container text-on-primary px-space-md py-2 rounded-l-lg text-label-md font-label-md font-semibold flex items-center space-x-1.5 transition-colors"
-            >
-              <Icon name="bookmark_add" className="text-lg" />
-              <span>+ Thêm vào Flashcard</span>
-            </button>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setDeckMenuOpen(!deckMenuOpen)}
-                className="bg-tertiary-container hover:bg-primary text-on-primary px-2 py-2 rounded-r-lg border-l border-primary-fixed/20 flex items-center transition-colors"
-                title="Chọn bộ thẻ"
-              >
-                <Icon name="arrow_drop_down" className="text-lg" />
-              </button>
-              {deckMenuOpen && (
-                <div className="absolute right-0 mt-1 w-56 bg-surface-container-lowest border border-surface-container-high rounded-lg shadow-lg py-1 z-20">
-                  <div className="px-3 py-1.5 text-xs text-outline font-semibold border-b border-surface-container-high">
-                    Chọn bộ thẻ lưu trữ
-                  </div>
-                  {['Từ vựng N3-N2, Thiên nhiên', 'Từ vựng thường nhật', 'Bộ thẻ Yoji & Văn học'].map(
-                    (deck) => (
-                      <button
-                        key={deck}
-                        type="button"
-                        onClick={() => {
-                          setSelectedDeck(deck);
-                          setDeckMenuOpen(false);
-                        }}
-                        className="w-full text-left px-3 py-2 text-label-sm font-label-sm text-on-surface hover:bg-surface-container-low flex items-center justify-between"
-                      >
-                        <span>{deck}</span>
-                        {selectedDeck === deck && <span className="text-primary text-xs">✓</span>}
-                      </button>
-                    )
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-          <span className="text-label-sm font-label-sm text-outline">
-            Đã thêm vào: <em className="not-italic text-on-surface font-medium">{selectedDeck}</em>
-          </span>
+          {/* Add to Flashcard Control */}
+          <AddToFlashcardControl word={word} />
         </div>
       </div>
 

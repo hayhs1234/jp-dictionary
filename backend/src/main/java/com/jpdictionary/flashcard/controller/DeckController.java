@@ -1,0 +1,111 @@
+package com.jpdictionary.flashcard.controller;
+
+import com.jpdictionary.common.response.ApiResponse;
+import com.jpdictionary.flashcard.dto.AddFlashcardRequest;
+import com.jpdictionary.flashcard.dto.CreateDeckRequest;
+import com.jpdictionary.flashcard.dto.DeckSummaryDto;
+import com.jpdictionary.flashcard.dto.FlashcardDto;
+import com.jpdictionary.flashcard.dto.UpdateDeckVisibilityRequest;
+import com.jpdictionary.flashcard.service.DeckService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/decks")
+@RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('USER', 'ADMIN')")
+public class DeckController {
+
+    private final DeckService deckService;
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<List<DeckSummaryDto>>> getMyDecks(
+            Authentication authentication,
+            @RequestParam(name = "entryId", required = false) Long entryId
+    ) {
+        List<DeckSummaryDto> decks = deckService.getMyDecks(authentication.getName(), entryId);
+        return ResponseEntity.ok(ApiResponse.success(decks));
+    }
+
+    @PostMapping
+    public ResponseEntity<ApiResponse<DeckSummaryDto>> createDeck(
+            Authentication authentication,
+            @Valid @RequestBody CreateDeckRequest request
+    ) {
+        DeckSummaryDto created = deckService.createDeck(authentication.getName(), request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Tạo bộ thẻ thành công", created));
+    }
+
+    @PatchMapping("/{deckId}/visibility")
+    public ResponseEntity<ApiResponse<DeckSummaryDto>> updateDeckVisibility(
+            Authentication authentication,
+            @PathVariable("deckId") Long deckId,
+            @Valid @RequestBody UpdateDeckVisibilityRequest request
+    ) {
+        DeckSummaryDto updated = deckService.updateDeckVisibility(
+                authentication.getName(),
+                deckId,
+                Boolean.TRUE.equals(request.getIsPublic())
+        );
+        String msg = updated.isPublic()
+                ? "Đã chuyển bộ thẻ sang chế độ công khai"
+                : "Đã chuyển bộ thẻ sang chế độ riêng tư";
+        return ResponseEntity.ok(ApiResponse.success(msg, updated));
+    }
+
+    @DeleteMapping("/{deckId}")
+    public ResponseEntity<ApiResponse<Void>> deleteDeck(
+            Authentication authentication,
+            @PathVariable("deckId") Long deckId
+    ) {
+        deckService.deleteDeck(authentication.getName(), deckId);
+        return ResponseEntity.ok(ApiResponse.success("Đã xóa bộ thẻ", null));
+    }
+
+    @GetMapping("/{deckId}/flashcards")
+    public ResponseEntity<ApiResponse<List<FlashcardDto>>> getDeckFlashcards(
+            Authentication authentication,
+            @PathVariable("deckId") Long deckId
+    ) {
+        List<FlashcardDto> flashcards = deckService.getDeckFlashcards(authentication.getName(), deckId);
+        return ResponseEntity.ok(ApiResponse.success(flashcards));
+    }
+
+    @PostMapping("/{deckId}/flashcards")
+    public ResponseEntity<ApiResponse<FlashcardDto>> addWordToDeck(
+            Authentication authentication,
+            @PathVariable("deckId") Long deckId,
+            @Valid @RequestBody AddFlashcardRequest request
+    ) {
+        FlashcardDto saved = deckService.addWordToDeck(authentication.getName(), deckId, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Đã lưu từ vựng vào bộ thẻ", saved));
+    }
+
+    @DeleteMapping("/{deckId}/flashcards/entries/{entryId}")
+    public ResponseEntity<ApiResponse<Void>> removeWordFromDeck(
+            Authentication authentication,
+            @PathVariable("deckId") Long deckId,
+            @PathVariable("entryId") Long entryId
+    ) {
+        deckService.removeWordFromDeck(authentication.getName(), deckId, entryId);
+        return ResponseEntity.ok(ApiResponse.success("Đã gỡ từ vựng khỏi bộ thẻ", null));
+    }
+}
+

@@ -8,6 +8,8 @@ import com.jpdictionary.dictionary.repository.DictionarySearchIndexRepository;
 import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
 import com.jpdictionary.dictionary.service.search.meilisearch.MeilisearchClient;
 import com.jpdictionary.dictionary.service.search.meilisearch.MeilisearchSyncService;
+import com.jpdictionary.flashcard.repository.DeckRepository;
+import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +53,12 @@ class MeilisearchContextWiringTest {
 
     @MockitoBean
     private KanjiEntryRepository kanjiEntryRepository;
+
+    @MockitoBean
+    private DeckRepository deckRepository;
+
+    @MockitoBean
+    private FlashcardRepository flashcardRepository;
 
     @Test
     @DisplayName("Should wire MeilisearchDictionarySearchBackend as primary when app.search.engine=meilisearch")

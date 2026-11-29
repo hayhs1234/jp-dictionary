@@ -45,7 +45,11 @@ export default function Header() {
   const handleLogout = async () => {
     setMenuOpen(false);
     await logout();
-    if (location.pathname.startsWith('/profile') || location.pathname.startsWith('/admin')) {
+    if (
+      location.pathname.startsWith('/profile') ||
+      location.pathname.startsWith('/admin') ||
+      location.pathname.startsWith('/decks')
+    ) {
       navigate('/login');
     }
   };
@@ -82,12 +86,26 @@ export default function Header() {
           >
             Video bài giảng
           </a>
-          <a
-            className="text-on-surface-variant font-medium text-label-md font-label-md hover:text-primary hover:bg-surface-container-low transition-colors duration-150 px-2 py-1 rounded-lg"
-            href="#"
+          <Link
+            className={`text-label-md font-label-md transition-colors duration-150 ${
+              location.pathname === '/decks'
+                ? 'text-primary font-bold border-b-2 border-primary pb-1'
+                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
+            }`}
+            to="/decks"
           >
             Flashcard SRS
-          </a>
+          </Link>
+          <Link
+            className={`text-label-md font-label-md transition-colors duration-150 ${
+              location.pathname.startsWith('/community-decks')
+                ? 'text-primary font-bold border-b-2 border-primary pb-1'
+                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
+            }`}
+            to="/community-decks"
+          >
+            Kho bộ thẻ
+          </Link>
           <a
             className="text-on-surface-variant font-medium text-label-md font-label-md hover:text-primary hover:bg-surface-container-low transition-colors duration-150 px-2 py-1 rounded-lg"
             href="#"
@@ -224,6 +242,26 @@ export default function Header() {
                     >
                       <Icon name="person" className="text-lg text-secondary" />
                       <span>Xem thông tin cá nhân</span>
+                    </Link>
+
+                    <Link
+                      to="/decks"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-lg text-body-sm font-medium text-on-surface hover:bg-surface-container-low hover:text-primary transition-colors"
+                    >
+                      <Icon name="style" className="text-lg text-primary" />
+                      <span>Bộ thẻ Flashcard của tôi</span>
+                    </Link>
+
+                    <Link
+                      to="/community-decks"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-lg text-body-sm font-medium text-on-surface hover:bg-surface-container-low hover:text-primary transition-colors"
+                    >
+                      <Icon name="public" className="text-lg text-secondary" />
+                      <span>Kho bộ thẻ công khai</span>
                     </Link>
 
                     {isAdmin && (

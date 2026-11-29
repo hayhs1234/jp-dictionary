@@ -13,6 +13,8 @@ import com.jpdictionary.dictionary.repository.DictionaryFormRepository;
 import com.jpdictionary.dictionary.repository.DictionarySearchIndexRepository;
 import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
 import com.jpdictionary.dictionary.service.DictionaryService;
+import com.jpdictionary.flashcard.repository.DeckRepository;
+import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -83,6 +85,12 @@ class AuthSecurityIntegrationTest {
 
         @MockitoBean
         private KanjiEntryRepository kanjiEntryRepository;
+
+        @MockitoBean
+        private DeckRepository deckRepository;
+
+        @MockitoBean
+        private FlashcardRepository flashcardRepository;
 
         private User standardUser;
         private User adminUser;

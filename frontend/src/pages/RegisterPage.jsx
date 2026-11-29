@@ -44,7 +44,8 @@ export default function RegisterPage() {
   const { isAuthenticated, isLoading: isAuthBootstrapping, verifyRegistrationOtp } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTo = location.state?.from?.pathname || '/';
+  const from = location.state?.from;
+  const redirectTo = from ? `${from.pathname || '/'}${from.search || ''}` : '/';
 
   const [step, setStep] = useState('form');
   const [username, setUsername] = useState('');

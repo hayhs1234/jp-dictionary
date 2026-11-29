@@ -6,6 +6,9 @@ import KanjiPage from '../pages/KanjiPage.jsx';
 import LoginPage from '../pages/LoginPage.jsx';
 import RegisterPage from '../pages/RegisterPage.jsx';
 import ProfilePage from '../pages/ProfilePage.jsx';
+import DecksPage from '../pages/DecksPage.jsx';
+import PublicDecksPage from '../pages/PublicDecksPage.jsx';
+import PublicDeckDetailPage from '../pages/PublicDeckDetailPage.jsx';
 import AdminUsersPage from '../pages/AdminUsersPage.jsx';
 import NotFoundPage from '../pages/NotFoundPage.jsx';
 import ProtectedRoute from './ProtectedRoute.jsx';
@@ -17,6 +20,8 @@ export default function AppRouter() {
         <Route index element={<HomePage />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="kanji" element={<KanjiPage />} />
+        <Route path="community-decks" element={<PublicDecksPage />} />
+        <Route path="community-decks/:deckId" element={<PublicDeckDetailPage />} />
         <Route path="login" element={<LoginPage />} />
         <Route path="register" element={<RegisterPage />} />
         <Route
@@ -24,6 +29,14 @@ export default function AppRouter() {
           element={
             <ProtectedRoute>
               <ProfilePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="decks"
+          element={
+            <ProtectedRoute>
+              <DecksPage />
             </ProtectedRoute>
           }
         />

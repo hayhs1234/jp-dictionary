@@ -71,14 +71,22 @@ export default function Header() {
         {/* Navigation Links */}
         <nav className="hidden md:flex items-center space-x-space-lg">
           <Link
-            className={`text-label-md font-label-md transition-colors duration-150 ${
-              location.pathname === '/' || location.pathname === '/search'
+            className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname === '/' || location.pathname === '/search'
                 ? 'text-primary font-bold border-b-2 border-primary pb-1'
                 : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
-            }`}
+              }`}
             to="/"
           >
             Từ điển &amp; Dịch
+          </Link>
+          <Link
+            className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname.startsWith('/kana')
+                ? 'text-primary font-bold border-b-2 border-primary pb-1'
+                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
+              }`}
+            to="/kana"
+          >
+            Bảng chữ cái
           </Link>
           <a
             className="text-on-surface-variant font-medium text-label-md font-label-md hover:text-primary hover:bg-surface-container-low transition-colors duration-150 px-2 py-1 rounded-lg"
@@ -87,21 +95,19 @@ export default function Header() {
             Video bài giảng
           </a>
           <Link
-            className={`text-label-md font-label-md transition-colors duration-150 ${
-              location.pathname === '/decks'
+            className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname === '/decks'
                 ? 'text-primary font-bold border-b-2 border-primary pb-1'
                 : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
-            }`}
+              }`}
             to="/decks"
           >
             Flashcard SRS
           </Link>
           <Link
-            className={`text-label-md font-label-md transition-colors duration-150 ${
-              location.pathname.startsWith('/community-decks')
+            className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname.startsWith('/community-decks')
                 ? 'text-primary font-bold border-b-2 border-primary pb-1'
                 : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
-            }`}
+              }`}
             to="/community-decks"
           >
             Kho bộ thẻ
@@ -218,11 +224,10 @@ export default function Header() {
 
                     <div className="mt-3 flex items-center justify-between gap-2">
                       <span
-                        className={`px-2 py-0.5 rounded text-label-sm font-bold ${
-                          isAdmin
+                        className={`px-2 py-0.5 rounded text-label-sm font-bold ${isAdmin
                             ? 'bg-primary-fixed text-primary border border-outline-variant'
                             : 'bg-secondary-fixed text-on-secondary-fixed-variant'
-                        }`}
+                          }`}
                       >
                         {isAdmin ? 'ADMIN • Quản trị viên' : 'USER • Thành viên'}
                       </span>
@@ -294,6 +299,46 @@ export default function Header() {
           )}
         </div>
       </div>
+
+      {/* Mobile Navigation Links */}
+      <nav className="md:hidden flex items-center gap-2 px-space-lg pb-2.5 overflow-x-auto border-t border-surface-container-high/60 pt-2">
+        <Link
+          className={`shrink-0 px-3 py-1 rounded-full text-label-sm font-semibold transition-colors ${location.pathname === '/' || location.pathname === '/search'
+              ? 'bg-primary text-on-primary'
+              : 'bg-surface-container-low text-on-surface-variant'
+            }`}
+          to="/"
+        >
+          Từ điển
+        </Link>
+        <Link
+          className={`shrink-0 px-3 py-1 rounded-full text-label-sm font-semibold transition-colors ${location.pathname.startsWith('/kana')
+              ? 'bg-primary text-on-primary'
+              : 'bg-surface-container-low text-on-surface-variant'
+            }`}
+          to="/kana"
+        >
+          Bảng chữ cái
+        </Link>
+        <Link
+          className={`shrink-0 px-3 py-1 rounded-full text-label-sm font-semibold transition-colors ${location.pathname === '/decks'
+              ? 'bg-primary text-on-primary'
+              : 'bg-surface-container-low text-on-surface-variant'
+            }`}
+          to="/decks"
+        >
+          Flashcard SRS
+        </Link>
+        <Link
+          className={`shrink-0 px-3 py-1 rounded-full text-label-sm font-semibold transition-colors ${location.pathname.startsWith('/community-decks')
+              ? 'bg-primary text-on-primary'
+              : 'bg-surface-container-low text-on-surface-variant'
+            }`}
+          to="/community-decks"
+        >
+          Kho bộ thẻ
+        </Link>
+      </nav>
     </header>
   );
 }

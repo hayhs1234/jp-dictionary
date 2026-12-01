@@ -1,17 +1,12 @@
 import Icon from '../common/Icon.jsx';
 import KanjiCard from './KanjiCard.jsx';
 import AddToFlashcardControl from './AddToFlashcardControl.jsx';
+import { speakJapanese } from '../../utils/speech.js';
 
 export default function WordCard({ word, isLoading = false }) {
 
   const handleSpeak = (text) => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window && text) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'ja-JP';
-      utterance.rate = 0.85;
-      window.speechSynthesis.speak(utterance);
-    }
+    speakJapanese(text);
   };
 
   // 1. Loading Skeleton State

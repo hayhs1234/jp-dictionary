@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import SearchBar from '../components/dictionary/SearchBar.jsx';
 import WordCard from '../components/dictionary/WordCard.jsx';
 import SearchResultsList from '../components/dictionary/SearchResultsList.jsx';
-import TranslatorWidget from '../components/dictionary/TranslatorWidget.jsx';
 import SidebarWidgets from '../components/dictionary/SidebarWidgets.jsx';
 import dictionaryService from '../services/dictionaryService.js';
 import useDictionarySearch from '../hooks/useDictionarySearch.js';
@@ -79,9 +78,8 @@ export default function HomePage() {
           <WordCard word={currentWord} isLoading={isLoading || isDetailLoading} />
         </section>
 
-        {/* RIGHT COLUMN (4 COLS): DUAL TRANSLATOR & SEARCH RADAR */}
+        {/* RIGHT COLUMN (4 COLS): SEARCH RADAR */}
         <aside className="lg:col-span-4 flex flex-col space-y-space-lg">
-          <TranslatorWidget />
           <SidebarWidgets
             historyItems={historyItems}
             onSelectHistory={(term) => {

@@ -48,7 +48,8 @@ public class SecurityConfig {
                                 "/actuator/info",
                                 "/auth/login",
                                 "/auth/register/**",
-                                "/dictionary/**")
+                                "/dictionary/**",
+                                "/translate/**")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/public-decks/**").permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")

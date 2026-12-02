@@ -21,6 +21,14 @@ public interface DictionaryEntryRepository extends JpaRepository<DictionaryEntry
 
     List<DictionaryEntry> findAllByIdIn(Collection<Long> ids);
 
+    @Query("SELECT r.reading AS term, e.id AS entryId "
+            + "FROM DictionaryReading r JOIN r.entry e "
+            + "WHERE r.reading IN :terms "
+            + "ORDER BY r.isPrimary DESC, COALESCE(e.frequencyRank, 999999) ASC, e.id ASC")
+    List<DictionaryFormRepository.TermEntryProjection> findEntryMappingsByReadings(
+            @Param("terms") Collection<String> terms
+    );
+
     @Query(value = "(SELECT f.entry_id AS id "
             + " FROM dictionary_forms f "
             + " INNER JOIN dictionary_entries e ON e.id = f.entry_id "

@@ -71,7 +71,9 @@ export default function Header() {
         {/* Navigation Links */}
         <nav className="hidden md:flex items-center space-x-space-lg">
           <Link
-            className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname === '/' || location.pathname === '/search'
+            className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname === '/' ||
+                location.pathname === '/search' ||
+                location.pathname.startsWith('/translate')
                 ? 'text-primary font-bold border-b-2 border-primary pb-1'
                 : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
               }`}
@@ -303,7 +305,9 @@ export default function Header() {
       {/* Mobile Navigation Links */}
       <nav className="md:hidden flex items-center gap-2 px-space-lg pb-2.5 overflow-x-auto border-t border-surface-container-high/60 pt-2">
         <Link
-          className={`shrink-0 px-3 py-1 rounded-full text-label-sm font-semibold transition-colors ${location.pathname === '/' || location.pathname === '/search'
+          className={`shrink-0 px-3 py-1 rounded-full text-label-sm font-semibold transition-colors ${location.pathname === '/' ||
+              location.pathname === '/search' ||
+              location.pathname.startsWith('/translate')
               ? 'bg-primary text-on-primary'
               : 'bg-surface-container-low text-on-surface-variant'
             }`}

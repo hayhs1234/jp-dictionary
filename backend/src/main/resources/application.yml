@@ -80,3 +80,12 @@ app:
     mail:
       from-address: ${MAIL_FROM:${MAIL_USERNAME:}}
       from-name: ${MAIL_FROM_NAME:Komorebi Nihongo Hub}
+  translation:
+    provider: ${TRANSLATION_PROVIDER:google}
+    max-text-length: ${TRANSLATION_MAX_TEXT_LENGTH:5000}
+    connect-timeout-ms: ${TRANSLATION_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${TRANSLATION_READ_TIMEOUT_MS:10000}
+    google:
+      free-base-url: ${TRANSLATION_GOOGLE_FREE_URL:https://translate.googleapis.com}
+      cloud-base-url: ${TRANSLATION_GOOGLE_CLOUD_URL:https://translation.googleapis.com}
+      api-key: ${TRANSLATION_GOOGLE_API_KEY:}

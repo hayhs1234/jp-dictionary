@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import * as wanakana from 'wanakana';
 import Icon from '../common/Icon.jsx';
 import VirtualKeyboard from './VirtualKeyboard.jsx';
@@ -14,7 +15,7 @@ export default function SearchBar({
   onTypeChange,
   isLoading = false,
 }) {
-  const [searchMode, setSearchMode] = useState('vocab'); // 'vocab' | 'translate'
+  const navigate = useNavigate();
   const [imeMode, setImeMode] = useState('romaji'); // 'romaji' | 'kana' | 'kanji'
   const [localInput, setLocalInput] = useState(searchTerm);
   const [suggestions, setSuggestions] = useState([]);
@@ -159,23 +160,14 @@ export default function SearchBar({
           <div className="flex items-center bg-surface-container p-1 rounded-lg">
             <button
               type="button"
-              onClick={() => setSearchMode('vocab')}
-              className={`px-space-md py-1 rounded text-label-md font-label-md transition-colors ${
-                searchMode === 'vocab'
-                  ? 'bg-surface-container-lowest text-primary font-bold shadow-xs'
-                  : 'text-on-surface-variant hover:text-primary'
-              }`}
+              className="px-space-md py-1 rounded text-label-md font-label-md transition-colors bg-surface-container-lowest text-primary font-bold shadow-xs"
             >
               Tra từ vựng
             </button>
             <button
               type="button"
-              onClick={() => setSearchMode('translate')}
-              className={`px-space-md py-1 rounded text-label-md font-label-md transition-colors ${
-                searchMode === 'translate'
-                  ? 'bg-surface-container-lowest text-primary font-bold shadow-xs'
-                  : 'text-on-surface-variant hover:text-primary'
-              }`}
+              onClick={() => navigate('/translate')}
+              className="px-space-md py-1 rounded text-label-md font-label-md transition-colors text-on-surface-variant hover:text-primary cursor-pointer"
             >
               Dịch câu / Đoạn văn
             </button>

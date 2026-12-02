@@ -2,6 +2,7 @@ import { Routes, Route } from 'react-router-dom';
 import MainLayout from '../components/layout/MainLayout.jsx';
 import HomePage from '../pages/HomePage.jsx';
 import SearchPage from '../pages/SearchPage.jsx';
+import TranslatePage from '../pages/TranslatePage.jsx';
 import KanaPage from '../pages/KanaPage.jsx';
 import KanjiPage from '../pages/KanjiPage.jsx';
 import LoginPage from '../pages/LoginPage.jsx';
@@ -20,6 +21,7 @@ export default function AppRouter() {
       <Route path="/" element={<MainLayout />}>
         <Route index element={<HomePage />} />
         <Route path="search" element={<SearchPage />} />
+        <Route path="translate" element={<TranslatePage />} />
         <Route path="kana" element={<KanaPage />} />
         <Route path="kanji" element={<KanjiPage />} />
         <Route path="community-decks" element={<PublicDecksPage />} />

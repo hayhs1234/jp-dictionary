@@ -63,11 +63,15 @@ public class DictionaryServiceImpl implements DictionaryService {
 
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(cacheNames = CacheConfig.WORD_SEARCH, key = "(#query == null ? '' : #query.trim().toLowerCase()) + '|' "
-            + "+ (#jlpt == null ? 'all' : #jlpt.trim().toUpperCase()) + '|' "
-            + "+ (#type == null ? 'all' : #type.trim().toLowerCase())", condition = "(#query != null && !#query.trim().isEmpty()) "
+    @Cacheable(
+            cacheNames = CacheConfig.WORD_SEARCH,
+            key = "(#query == null ? '' : #query.trim().toLowerCase()) + '|' "
+                    + "+ (#jlpt == null ? 'all' : #jlpt.trim().toUpperCase()) + '|' "
+                    + "+ (#type == null ? 'all' : #type.trim().toLowerCase())",
+            condition = "(#query != null && !#query.trim().isEmpty()) "
                     + "|| (#jlpt != null && !#jlpt.trim().isEmpty() && !#jlpt.equalsIgnoreCase('all')) "
-                    + "|| (#type != null && !#type.trim().isEmpty() && !#type.equalsIgnoreCase('all'))")
+                    + "|| (#type != null && !#type.trim().isEmpty() && !#type.equalsIgnoreCase('all'))"
+    )
     public List<WordSummaryDto> search(String query, String jlpt, String type) {
         String cleanQuery = (query != null) ? query.trim() : "";
         Byte jlptLevel = parseJlptLevel(jlpt);
@@ -133,8 +137,13 @@ public class DictionaryServiceImpl implements DictionaryService {
 
     @Override
     @Transactional
-    @Cacheable(cacheNames = CacheConfig.WORD_DETAIL, key = "#id", condition = "#id != null && #id > 0", unless = "#result == null || (#result.kanjiBreakdown != null "
-            + "&& !#result.kanjiBreakdown.?[strokeCount == null].isEmpty())")
+    @Cacheable(
+            cacheNames = CacheConfig.WORD_DETAIL,
+            key = "#id",
+            condition = "#id != null && #id > 0",
+            unless = "#result == null || (#result.kanjiBreakdown != null "
+                    + "&& !#result.kanjiBreakdown.?[strokeCount == null].isEmpty())"
+    )
     public WordDetailDto getWordDetail(Long id) {
         if (id == null || id <= 0) {
             throw new ResourceNotFoundException("Invalid dictionary entry ID: " + id);
@@ -147,7 +156,11 @@ public class DictionaryServiceImpl implements DictionaryService {
 
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(cacheNames = CacheConfig.WORD_SUGGEST, key = "#query.trim().toLowerCase()", condition = "#query != null && !#query.trim().isEmpty()")
+    @Cacheable(
+            cacheNames = CacheConfig.WORD_SUGGEST,
+            key = "#query.trim().toLowerCase()",
+            condition = "#query != null && !#query.trim().isEmpty()"
+    )
     public List<SuggestionDto> getSuggestions(String query) {
         String cleanQuery = (query != null) ? query.trim() : "";
         if (cleanQuery.isEmpty()) {
@@ -158,7 +171,12 @@ public class DictionaryServiceImpl implements DictionaryService {
 
     @Override
     @Transactional
-    @Cacheable(cacheNames = CacheConfig.KANJI_DETAIL, key = "#character.substring(0, 1)", condition = "#character != null && !#character.isEmpty()", unless = "#result == null || #result.strokeCount == null")
+    @Cacheable(
+            cacheNames = CacheConfig.KANJI_DETAIL,
+            key = "#character.substring(0, 1)",
+            condition = "#character != null && !#character.isEmpty()",
+            unless = "#result == null || #result.strokeCount == null"
+    )
     public KanjiBreakdownDto getKanjiDetail(String character) {
         return resolveKanjiDetail(character);
     }

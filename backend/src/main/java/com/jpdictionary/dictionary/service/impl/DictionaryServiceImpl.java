@@ -54,8 +54,7 @@ public class DictionaryServiceImpl implements DictionaryService {
             "N4", (byte) 4,
             "N3", (byte) 3,
             "N2", (byte) 2,
-            "N1", (byte) 1
-    );
+            "N1", (byte) 1);
 
     private final DictionaryEntryRepository entryRepository;
     private final DictionarySearchBackend searchBackend;
@@ -141,7 +140,9 @@ public class DictionaryServiceImpl implements DictionaryService {
     @Cacheable(
             cacheNames = CacheConfig.WORD_DETAIL,
             key = "#id",
-            condition = "#id != null && #id > 0"
+            condition = "#id != null && #id > 0",
+            unless = "#result == null || (#result.kanjiBreakdown != null "
+                    + "&& !#result.kanjiBreakdown.?[strokeCount == null].isEmpty())"
     )
     public WordDetailDto getWordDetail(Long id) {
         if (id == null || id <= 0) {
@@ -243,8 +244,7 @@ public class DictionaryServiceImpl implements DictionaryService {
     private WordSummaryDto mapToWordSummary(
             DictionaryEntry entry,
             PosCategory targetCategory,
-            Map<String, KanjiEntry> kanjiMap
-    ) {
+            Map<String, KanjiEntry> kanjiMap) {
         String kanji = extractPrimaryKanji(entry);
         DictionaryReading primaryReading = extractPrimaryReading(entry);
         String hiragana = primaryReading != null ? primaryReading.getReading() : "";
@@ -273,8 +273,7 @@ public class DictionaryServiceImpl implements DictionaryService {
     private WordDetailDto mapToWordDetail(
             DictionaryEntry entry,
             PosCategory targetCategory,
-            Map<String, KanjiEntry> kanjiMap
-    ) {
+            Map<String, KanjiEntry> kanjiMap) {
         String kanji = extractPrimaryKanji(entry);
         DictionaryReading primaryReading = extractPrimaryReading(entry);
         String hiragana = primaryReading != null ? primaryReading.getReading() : "";
@@ -371,8 +370,8 @@ public class DictionaryServiceImpl implements DictionaryService {
     }
 
     private String resolveSenseMeaning(List<String> viGlosses,
-                                       List<String> enGlosses,
-                                       DictionarySense sense) {
+            List<String> enGlosses,
+            DictionarySense sense) {
         if (!viGlosses.isEmpty()) {
             return String.join("; ", viGlosses);
         }

@@ -2,19 +2,29 @@ package com.jpdictionary.dictionary.service.external;
 
 import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -58,6 +68,120 @@ class KanjiExternalApiServiceTest {
 
         Optional<KanjiEntry> res2 = apiService.fetchAndCacheKanji("   ");
         assertFalse(res2.isPresent());
+    }
+
+    @Test
+    @DisplayName("Should encode kanji path once, fetch from external API, and save to DB")
+    void testFetchExternalKanjiEncodesSingleTimeAndSavesToDb() throws IOException {
+        AtomicReference<String> capturedRawPath = new AtomicReference<>();
+        String jsonBody = """
+                {
+                  "kanji": "兎",
+                  "stroke_count": 8,
+                  "meanings": ["rabbit", "hare"],
+                  "kun_readings": ["うさぎ"],
+                  "on_readings": ["ト", "ツ"],
+                  "jlpt": null
+                }
+                """;
+
+        HttpServer server = startStubServer(200, jsonBody, capturedRawPath);
+        try {
+            String baseUrl = "http://localhost:" + server.getAddress().getPort() + "/v1/kanji";
+            KanjiExternalApiService localService = new KanjiExternalApiService(kanjiEntryRepository, baseUrl);
+
+            when(kanjiEntryRepository.findByCharacterText("兎")).thenReturn(Optional.empty());
+            when(kanjiEntryRepository.save(any(KanjiEntry.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            Optional<KanjiEntry> result = localService.fetchAndCacheKanji("兎");
+
+            assertEquals("/v1/kanji/%E5%85%8E", capturedRawPath.get());
+            assertTrue(result.isPresent());
+
+            ArgumentCaptor<KanjiEntry> captor = ArgumentCaptor.forClass(KanjiEntry.class);
+            verify(kanjiEntryRepository, times(1)).save(captor.capture());
+
+            KanjiEntry saved = captor.getValue();
+            assertEquals("兎", saved.getCharacterText());
+            assertEquals(8, saved.getStrokeCount());
+            assertEquals("Ngoài JLPT", saved.getJlptLevel());
+            assertEquals("HÁN TỰ (兎)", saved.getHanViet());
+            assertEquals("ト, ツ", saved.getOnReadings());
+            assertEquals("うさぎ", saved.getKunReadings());
+            assertEquals("rabbit, hare", saved.getMeaning());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("Should return empty optional and skip DB save when external API returns 404")
+    void testFetchExternalKanjiHandlesNotFound() throws IOException {
+        AtomicReference<String> capturedRawPath = new AtomicReference<>();
+        HttpServer server = startStubServer(404, "{\"error\":\"not found\"}", capturedRawPath);
+        try {
+            String baseUrl = "http://localhost:" + server.getAddress().getPort() + "/v1/kanji";
+            KanjiExternalApiService localService = new KanjiExternalApiService(kanjiEntryRepository, baseUrl);
+
+            when(kanjiEntryRepository.findByCharacterText("噂")).thenReturn(Optional.empty());
+
+            Optional<KanjiEntry> result = localService.fetchAndCacheKanji("噂");
+
+            assertTrue(result.isEmpty());
+            verify(kanjiEntryRepository, never()).save(any());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("Should truncate onReadings and kunReadings to 255 chars to fit DB columns")
+    void testFetchExternalKanjiTruncatesOverlongReadings() throws IOException {
+        String longReading = "あ".repeat(300);
+        String jsonBody = """
+                {
+                  "kanji": "噂",
+                  "stroke_count": 15,
+                  "meanings": ["rumor"],
+                  "kun_readings": ["%s"],
+                  "on_readings": ["%s"],
+                  "jlpt": 1
+                }
+                """.formatted(longReading, longReading);
+
+        HttpServer server = startStubServer(200, jsonBody, new AtomicReference<>());
+        try {
+            String baseUrl = "http://localhost:" + server.getAddress().getPort() + "/v1/kanji";
+            KanjiExternalApiService localService = new KanjiExternalApiService(kanjiEntryRepository, baseUrl);
+
+            when(kanjiEntryRepository.findByCharacterText("噂")).thenReturn(Optional.empty());
+            when(kanjiEntryRepository.save(any(KanjiEntry.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            Optional<KanjiEntry> result = localService.fetchAndCacheKanji("噂");
+
+            assertTrue(result.isPresent());
+            assertTrue(result.get().getOnReadings().length() <= 255);
+            assertTrue(result.get().getKunReadings().length() <= 255);
+            assertEquals("N1", result.get().getJlptLevel());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private HttpServer startStubServer(int statusCode, String body, AtomicReference<String> capturedRawPath)
+            throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+        server.createContext("/v1/kanji", exchange -> {
+            capturedRawPath.set(exchange.getRequestURI().getRawPath());
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
+            exchange.sendResponseHeaders(statusCode, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        server.start();
+        return server;
     }
 }
 

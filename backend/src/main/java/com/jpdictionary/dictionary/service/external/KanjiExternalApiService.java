@@ -10,8 +10,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -19,6 +17,8 @@ import java.util.Optional;
 @Service
 @Slf4j
 public class KanjiExternalApiService {
+
+    private static final int MAX_READINGS_LENGTH = 255;
 
     private final KanjiEntryRepository kanjiEntryRepository;
     private final RestClient restClient;
@@ -65,9 +65,8 @@ public class KanjiExternalApiService {
 
     private Optional<KanjiEntry> fetchExternalKanji(String ch) {
         try {
-            String encoded = URLEncoder.encode(ch, StandardCharsets.UTF_8);
             ExternalKanjiApiResponse res = restClient.get()
-                    .uri("/{char}", encoded)
+                    .uri("/{char}", ch)
                     .retrieve()
                     .body(ExternalKanjiApiResponse.class);
 
@@ -90,8 +89,8 @@ public class KanjiExternalApiService {
     }
 
     private KanjiEntry buildKanjiEntry(String ch, ExternalKanjiApiResponse res) {
-        String onReadings = formatReadings(res.getOnReadings(), "-");
-        String kunReadings = formatReadings(res.getKunReadings(), "-");
+        String onReadings = truncate(formatReadings(res.getOnReadings(), "-"), MAX_READINGS_LENGTH);
+        String kunReadings = truncate(formatReadings(res.getKunReadings(), "-"), MAX_READINGS_LENGTH);
         String meanings = formatReadings(res.getMeanings(), "Chữ Hán tiếng Nhật");
         String jlptStr = res.getJlpt() != null ? "N" + res.getJlpt() : "Ngoài JLPT";
         int strokeCount = res.getStrokeCount() != null ? res.getStrokeCount() : 0;
@@ -106,6 +105,13 @@ public class KanjiExternalApiService {
                 .meaning(meanings)
                 .radicals("")
                 .build();
+    }
+
+    private String truncate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength);
     }
 
     private String formatReadings(List<String> list, String defaultVal) {

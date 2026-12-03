@@ -22,6 +22,13 @@ import com.jpdictionary.dictionary.service.DictionarySearchIndexService;
 import com.jpdictionary.dictionary.service.DictionaryService;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
+import com.jpdictionary.jlpt.repository.JlptGrammarPointRepository;
+import com.jpdictionary.jlpt.repository.JlptQuizQuestionRepository;
+import com.jpdictionary.jlpt.repository.JlptTopicKanjiItemRepository;
+import com.jpdictionary.jlpt.repository.JlptTopicRepository;
+import com.jpdictionary.jlpt.repository.JlptTopicVocabItemRepository;
+import com.jpdictionary.jlpt.repository.UserJlptItemProgressRepository;
+import com.jpdictionary.jlpt.repository.UserJlptTopicQuizResultRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -88,6 +95,27 @@ class DictionaryCachingIntegrationTest {
 
         @MockitoBean
         private FlashcardRepository flashcardRepository;
+
+        @MockitoBean
+        private JlptTopicRepository jlptTopicRepository;
+
+        @MockitoBean
+        private JlptTopicVocabItemRepository jlptTopicVocabItemRepository;
+
+        @MockitoBean
+        private JlptTopicKanjiItemRepository jlptTopicKanjiItemRepository;
+
+        @MockitoBean
+        private JlptGrammarPointRepository jlptGrammarPointRepository;
+
+        @MockitoBean
+        private JlptQuizQuestionRepository jlptQuizQuestionRepository;
+
+        @MockitoBean
+        private UserJlptItemProgressRepository userJlptItemProgressRepository;
+
+        @MockitoBean
+        private UserJlptTopicQuizResultRepository userJlptTopicQuizResultRepository;
 
         @BeforeEach
         void clearAllCaches() {

@@ -12,6 +12,8 @@ import DecksPage from '../pages/DecksPage.jsx';
 import PublicDecksPage from '../pages/PublicDecksPage.jsx';
 import PublicDeckDetailPage from '../pages/PublicDeckDetailPage.jsx';
 import AdminUsersPage from '../pages/AdminUsersPage.jsx';
+import JlptLevelDetailPage from '../pages/JlptLevelDetailPage.jsx';
+import JlptRoadmapOverviewPage from '../pages/JlptRoadmapOverviewPage.jsx';
 import NotFoundPage from '../pages/NotFoundPage.jsx';
 import ProtectedRoute from './ProtectedRoute.jsx';
 
@@ -24,6 +26,8 @@ export default function AppRouter() {
         <Route path="translate" element={<TranslatePage />} />
         <Route path="kana" element={<KanaPage />} />
         <Route path="kanji" element={<KanjiPage />} />
+        <Route path="jlpt-roadmap" element={<JlptRoadmapOverviewPage />} />
+        <Route path="jlpt-roadmap/:level" element={<JlptLevelDetailPage />} />
         <Route path="community-decks" element={<PublicDecksPage />} />
         <Route path="community-decks/:deckId" element={<PublicDeckDetailPage />} />
         <Route path="login" element={<LoginPage />} />

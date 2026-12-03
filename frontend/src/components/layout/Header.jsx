@@ -114,12 +114,15 @@ export default function Header() {
           >
             Kho bộ thẻ
           </Link>
-          <a
-            className="text-on-surface-variant font-medium text-label-md font-label-md hover:text-primary hover:bg-surface-container-low transition-colors duration-150 px-2 py-1 rounded-lg"
-            href="#"
+          <Link
+            className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname.startsWith('/jlpt-roadmap')
+                ? 'text-primary font-bold border-b-2 border-primary pb-1'
+                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
+              }`}
+            to="/jlpt-roadmap"
           >
             Lộ trình JLPT
-          </a>
+          </Link>
         </nav>
 
         {/* Trailing Status & Auth Action */}
@@ -341,6 +344,15 @@ export default function Header() {
           to="/community-decks"
         >
           Kho bộ thẻ
+        </Link>
+        <Link
+          className={`shrink-0 px-3 py-1 rounded-full text-label-sm font-semibold transition-colors ${location.pathname.startsWith('/jlpt-roadmap')
+              ? 'bg-primary text-on-primary'
+              : 'bg-surface-container-low text-on-surface-variant'
+            }`}
+          to="/jlpt-roadmap"
+        >
+          Lộ trình JLPT
         </Link>
       </nav>
     </header>

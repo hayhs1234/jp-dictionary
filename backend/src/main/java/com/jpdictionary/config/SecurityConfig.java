@@ -51,7 +51,8 @@ public class SecurityConfig {
                                 "/dictionary/**",
                                 "/translate/**")
                         .permitAll()
-                        .requestMatchers(HttpMethod.GET, "/public-decks/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/public-decks/**", "/jlpt/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/jlpt/topics/*/quiz/submit").permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .requestMatchers("/user/**").hasAnyRole("USER", "ADMIN")
                         .anyRequest().authenticated())

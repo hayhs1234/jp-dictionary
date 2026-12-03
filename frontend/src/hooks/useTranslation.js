@@ -6,6 +6,14 @@ import { storage } from '../utils/storage.js';
 const HISTORY_STORAGE_KEY = 'jp_dict_translate_history_v1';
 const MAX_HISTORY_ITEMS = 12;
 
+function loadInitialHistory() {
+  const saved = storage.get(HISTORY_STORAGE_KEY, []);
+  if (!Array.isArray(saved)) {
+    return [];
+  }
+  return saved.filter((item) => item && typeof item === 'object');
+}
+
 export default function useTranslation() {
   const [sourceLang, setSourceLang] = useState('ja');
   const [targetLang, setTargetLang] = useState('vi');
@@ -17,7 +25,7 @@ export default function useTranslation() {
   const [viewMode, setViewMode] = useState('split');
   const [hoveredSentenceIdx, setHoveredSentenceIdx] = useState(null);
   const [selectedToken, setSelectedToken] = useState(null);
-  const [historyItems, setHistoryItems] = useState(() => storage.get(HISTORY_STORAGE_KEY, []) || []);
+  const [historyItems, setHistoryItems] = useState(loadInitialHistory);
 
   useEffect(() => {
     storage.set(HISTORY_STORAGE_KEY, historyItems);

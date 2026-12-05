@@ -23,6 +23,8 @@ final class JlptQuizBuilder {
     static final int PASS_THRESHOLD_PERCENT = 70;
     private static final int MAX_DYNAMIC_QUESTIONS = 8;
     private static final int OPTION_COUNT = 4;
+    private static final int MAX_MEANING_SUMMARY_LENGTH = 42;
+    private static final int MAX_MEANING_CLAUSES = 2;
 
     private JlptQuizBuilder() {
     }
@@ -84,7 +86,7 @@ final class JlptQuizBuilder {
         List<JlptQuizQuestionDto> result = new ArrayList<>(limit);
         for (int i = 0; i < limit; i++) {
             KanjiEntry kanji = picked.get(i).getKanjiEntry();
-            String correctAnswer = normalizeText(kanji.getHanViet());
+            String correctAnswer = formatKanjiQuizAnswer(kanji);
             result.add(JlptQuizQuestionDto.builder()
                     .questionKey("K-" + kanji.getId())
                     .prompt("Chữ Hán 「" + kanji.getCharacterText() + "」 có âm Hán Việt và nghĩa nào?")
@@ -171,7 +173,7 @@ final class JlptQuizBuilder {
             if (kanji == null) {
                 continue;
             }
-            String correctAnswer = normalizeText(kanji.getHanViet());
+            String correctAnswer = formatKanjiQuizAnswer(kanji);
             String selected = normalizeText(answer.getSelectedAnswer());
 
             feedback.add(JlptQuizQuestionFeedbackDto.builder()
@@ -207,9 +209,9 @@ final class JlptQuizBuilder {
         List<JlptTopicKanjiItem> source = (levelPool == null || levelPool.isEmpty()) ? fallbackPool : levelPool;
         Set<String> answers = new LinkedHashSet<>();
         for (JlptTopicKanjiItem item : source) {
-            String hv = normalizeText(item.getKanjiEntry().getHanViet());
-            if (!hv.isBlank()) {
-                answers.add(hv);
+            String answer = formatKanjiQuizAnswer(item.getKanjiEntry());
+            if (!answer.isBlank()) {
+                answers.add(answer);
             }
         }
         return new ArrayList<>(answers);
@@ -258,8 +260,89 @@ final class JlptQuizBuilder {
 
     private static String buildKanjiExplanation(KanjiEntry kanji) {
         String hint = buildKanjiHint(kanji);
-        return "Chữ 「" + kanji.getCharacterText() + "」: " + kanji.getHanViet()
+        return "Chữ 「" + kanji.getCharacterText() + "」: " + formatKanjiQuizAnswer(kanji)
                 + (hint.isEmpty() ? "" : " (" + hint + ")") + ".";
+    }
+
+    static String formatKanjiQuizAnswer(KanjiEntry kanji) {
+        if (kanji == null) {
+            return "";
+        }
+        String hv = normalizeText(kanji.getHanViet());
+        String shortMeaning = summarizeKanjiMeaning(kanji.getMeaning());
+        if (hv.isBlank() || "-".equals(hv)) {
+            return shortMeaning.isBlank() ? hv : "Quốc tự (" + shortMeaning + ")";
+        }
+        if (hv.contains("(") || shortMeaning.isBlank()) {
+            return hv;
+        }
+        return hv + " (" + shortMeaning + ")";
+    }
+
+    private static String summarizeKanjiMeaning(String rawMeaning) {
+        String cleaned = stripTrailingAsciiParens(normalizeText(rawMeaning));
+        if (cleaned.isEmpty()) {
+            return "";
+        }
+        List<String> clauses = new ArrayList<>();
+        int totalLen = 0;
+        for (String rawPart : cleaned.split("[;,]")) {
+            String part = rawPart.trim();
+            if (part.isEmpty()) {
+                continue;
+            }
+            int nextLen = clauses.isEmpty() ? part.length() : totalLen + 2 + part.length();
+            if (!clauses.isEmpty() && nextLen > MAX_MEANING_SUMMARY_LENGTH) {
+                break;
+            }
+            clauses.add(part);
+            totalLen = nextLen;
+            if (clauses.size() == MAX_MEANING_CLAUSES) {
+                break;
+            }
+        }
+        return String.join(", ", clauses);
+    }
+
+    private static String stripTrailingAsciiParens(String text) {
+        String result = text;
+        while (result.endsWith(")")) {
+            int openIdx = findMatchingOpenParen(result, result.length() - 1);
+            if (openIdx <= 0) {
+                break;
+            }
+            String inside = result.substring(openIdx + 1, result.length() - 1).trim();
+            if (!isPureAscii(inside)) {
+                break;
+            }
+            result = result.substring(0, openIdx).trim();
+        }
+        return result;
+    }
+
+    private static int findMatchingOpenParen(String text, int closeIdx) {
+        int depth = 0;
+        for (int i = closeIdx; i >= 0; i--) {
+            char ch = text.charAt(i);
+            if (ch == ')') {
+                depth++;
+            } else if (ch == '(') {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isPureAscii(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (value.charAt(i) > 127) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String normalizeText(String raw) {

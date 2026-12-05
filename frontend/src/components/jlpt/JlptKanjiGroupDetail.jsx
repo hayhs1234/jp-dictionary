@@ -104,7 +104,10 @@ export default function JlptKanjiGroupDetail({
 
                   {item.sampleWords && (
                     <p className="text-body-sm text-secondary font-medium">
-                      <strong className="text-on-surface">Từ vựng N5 hay gặp:</strong> {item.sampleWords}
+                      <strong className="text-on-surface">
+                        Từ vựng {topicDetail?.topic?.jlptLevel || 'JLPT'} hay gặp:
+                      </strong>{' '}
+                      {item.sampleWords}
                     </p>
                   )}
                 </div>

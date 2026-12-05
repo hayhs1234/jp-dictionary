@@ -241,7 +241,7 @@ export default function JlptRoadmapOverviewPage() {
                     </>
                   ) : (
                     <span className="text-body-sm text-outline">
-                      Nội dung {item.level} đang được biên soạn theo lộ trình cuốn chiếu từ N5.
+                      Nội dung {item.level} đang được biên soạn chuẩn theo từng chủ đề từ vựng, Hán tự và ngữ pháp.
                     </span>
                   )}
                 </div>

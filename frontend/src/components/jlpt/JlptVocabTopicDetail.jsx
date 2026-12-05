@@ -113,7 +113,10 @@ export default function JlptVocabTopicDetail({
 
                     {item.usageNote && (
                       <p className="text-body-sm text-on-surface-variant pl-9">
-                        <strong className="text-on-surface">Ghi chú N5:</strong> {item.usageNote}
+                        <strong className="text-on-surface">
+                          Ghi chú {topicDetail?.topic?.jlptLevel || 'JLPT'}:
+                        </strong>{' '}
+                        {item.usageNote}
                       </p>
                     )}
 

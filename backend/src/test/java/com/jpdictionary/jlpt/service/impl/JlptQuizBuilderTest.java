@@ -1,0 +1,98 @@
+package com.jpdictionary.jlpt.service.impl;
+
+import com.jpdictionary.dictionary.entity.KanjiEntry;
+import com.jpdictionary.jlpt.dto.JlptQuizAnswerItemRequest;
+import com.jpdictionary.jlpt.dto.JlptQuizQuestionDto;
+import com.jpdictionary.jlpt.dto.JlptQuizQuestionFeedbackDto;
+import com.jpdictionary.jlpt.entity.JlptTopic;
+import com.jpdictionary.jlpt.entity.JlptTopicKanjiItem;
+import com.jpdictionary.jlpt.enums.JlptSkillType;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class JlptQuizBuilderTest {
+
+        @Test
+        void buildKanjiQuestionsShouldDisambiguateDuplicateHanVietAndHandleKokuji() {
+                JlptTopic topic = JlptTopic.builder()
+                                .id(81L)
+                                .code("N3_KANJI_01")
+                                .jlptLevel("N3")
+                                .skillType(JlptSkillType.KANJI)
+                                .title("Chính trị & Tổ chức")
+                                .build();
+
+                KanjiEntry kanGuan = KanjiEntry.builder()
+                                .id(420L)
+                                .characterText("関")
+                                .hanViet("QUAN")
+                                .meaning("cửa ải; quan hệ, liên quan (connection, barrier)")
+                                .build();
+                KanjiEntry kanOfficial = KanjiEntry.builder()
+                                .id(467L)
+                                .characterText("官")
+                                .hanViet("QUAN")
+                                .meaning("quan chức, cơ quan nhà nước (government, organ)")
+                                .build();
+                KanjiEntry kanHatake = KanjiEntry.builder()
+                                .id(673L)
+                                .characterText("畑")
+                                .hanViet("-")
+                                .meaning("ruộng cạn, nương rẫy (farm, field) (kokuji)")
+                                .build();
+                KanjiEntry kanSun = KanjiEntry.builder()
+                                .id(2L)
+                                .characterText("日")
+                                .hanViet("NHẬT (Mặt trời, ngày)")
+                                .meaning("Mặt trời, ban ngày")
+                                .build();
+
+                List<JlptTopicKanjiItem> items = List.of(
+                                JlptTopicKanjiItem.builder().id(1L).topic(topic).kanjiEntry(kanGuan).displayOrder(1)
+                                                .build(),
+                                JlptTopicKanjiItem.builder().id(2L).topic(topic).kanjiEntry(kanOfficial).displayOrder(2)
+                                                .build(),
+                                JlptTopicKanjiItem.builder().id(3L).topic(topic).kanjiEntry(kanHatake).displayOrder(3)
+                                                .build(),
+                                JlptTopicKanjiItem.builder().id(4L).topic(topic).kanjiEntry(kanSun).displayOrder(4)
+                                                .build());
+
+                List<JlptQuizQuestionDto> questions = JlptQuizBuilder.buildKanjiQuestions(items, items);
+                assertEquals(4, questions.size());
+
+                Map<String, JlptQuizQuestionDto> byKey = questions.stream()
+                                .collect(Collectors.toMap(JlptQuizQuestionDto::getQuestionKey, q -> q));
+
+                List<String> guanOptions = byKey.get("K-420").getOptions();
+                assertEquals(4, guanOptions.size());
+                assertEquals(4, guanOptions.stream().distinct().count());
+                assertTrue(guanOptions.contains("QUAN (cửa ải, quan hệ)"));
+                assertTrue(guanOptions.contains("QUAN (quan chức, cơ quan nhà nước)"));
+                assertTrue(guanOptions.contains("Quốc tự (ruộng cạn, nương rẫy)"));
+                assertTrue(guanOptions.contains("NHẬT (Mặt trời, ngày)"));
+
+                List<JlptQuizQuestionFeedbackDto> feedback = JlptQuizBuilder.gradeKanjiAnswers(
+                                List.of(
+                                                new JlptQuizAnswerItemRequest("K-420", "QUAN (cửa ải, quan hệ)"),
+                                                new JlptQuizAnswerItemRequest("K-673",
+                                                                "Quốc tự (ruộng cạn, nương rẫy)")),
+                                items);
+                assertEquals(2, feedback.size());
+                assertTrue(feedback.get(0).isCorrect());
+                assertTrue(feedback.get(1).isCorrect());
+
+                KanjiEntry kanBoth = KanjiEntry.builder()
+                                .id(473L)
+                                .characterText("両")
+                                .hanViet("LƯỠNG, LƯỢNG")
+                                .meaning("hai, cả hai (both, counter for carriages (e.g., in a train), two)")
+                                .build();
+                assertEquals("LƯỠNG, LƯỢNG (hai, cả hai)", JlptQuizBuilder.formatKanjiQuizAnswer(kanBoth));
+        }
+}

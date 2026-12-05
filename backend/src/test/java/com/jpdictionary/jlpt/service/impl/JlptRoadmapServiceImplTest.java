@@ -478,6 +478,186 @@ class JlptRoadmapServiceImplTest {
         assertEquals(1, response.getSkippedCount());
     }
 
+    @Test
+    void getRoadmapOverviewShouldKeepN5AndN4ProgressIndependentWhileN3ToN1Unavailable() {
+        JlptTopic n4Vocab = buildTopic(31L, "N4_VOCAB_01", "N4", JlptSkillType.VOCAB, "Giao tiếp N4");
+        JlptTopic n4Kanji = buildTopic(41L, "N4_KANJI_01", "N4", JlptSkillType.KANJI, "Gia đình N4");
+        JlptTopic n4Grammar = buildTopic(51L, "N4_GRAMMAR_01", "N4", JlptSkillType.GRAMMAR, "Khả năng N4");
+
+        when(topicRepository.findAllByPublishedTrueOrderByDisplayOrderAscIdAsc())
+                .thenReturn(List.of(vocabTopic, kanjiTopic, grammarTopic, n4Vocab, n4Kanji, n4Grammar));
+        when(vocabItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of(pair(1L, 1L)));
+        when(kanjiItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of(pair(11L, 2L)));
+        when(grammarPointRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of(pair(21L, 1L)));
+        when(vocabItemRepository.findTopicItemPairsByLevel("N4"))
+                .thenReturn(List.of(pair(31L, 8187L), pair(31L, 8188L)));
+        when(kanjiItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(41L, 500L)));
+        when(grammarPointRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(51L, 43L)));
+
+        when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("user@komorebi.jp", "user@komorebi.jp"))
+                .thenReturn(Optional.of(learner));
+        when(itemProgressRepository.findAllByUserId(1L)).thenReturn(List.of(
+                UserJlptItemProgress.builder()
+                        .user(learner).itemType(JlptSkillType.VOCAB).itemId(8187L)
+                        .status(JlptProgressStatus.LEARNED).build(),
+                UserJlptItemProgress.builder()
+                        .user(learner).itemType(JlptSkillType.GRAMMAR).itemId(43L)
+                        .status(JlptProgressStatus.LEARNED).build()
+        ));
+        when(quizResultRepository.findAllByUserId(1L)).thenReturn(List.of());
+
+        List<JlptLevelOverviewDto> overview = jlptRoadmapService.getRoadmapOverview("user@komorebi.jp");
+
+        assertEquals(5, overview.size());
+        JlptLevelOverviewDto n5 = overview.get(0);
+        assertTrue(n5.isAvailable());
+        assertEquals(0, n5.getLearnedVocab());
+        assertEquals(0, n5.getCompletionPercent());
+        assertEquals(1L, n5.getRecommendedNextTopic().getId());
+
+        JlptLevelOverviewDto n4 = overview.get(1);
+        assertEquals("N4", n4.getLevel());
+        assertTrue(n4.isAvailable());
+        assertEquals(2, n4.getTotalVocab());
+        assertEquals(1, n4.getLearnedVocab());
+        assertEquals(1, n4.getTotalKanji());
+        assertEquals(0, n4.getLearnedKanji());
+        assertEquals(1, n4.getTotalGrammar());
+        assertEquals(1, n4.getLearnedGrammar());
+        assertEquals(50, n4.getCompletionPercent());
+        assertEquals(31L, n4.getRecommendedNextTopic().getId());
+
+        for (int index = 2; index < overview.size(); index++) {
+            assertFalse(overview.get(index).isAvailable());
+            assertNull(overview.get(index).getRecommendedNextTopic());
+        }
+    }
+
+    @Test
+    void getLevelDetailAndTopicQuizShouldSupportN4WithN4Distractors() {
+        JlptTopic n4Vocab = buildTopic(31L, "N4_VOCAB_01", "N4", JlptSkillType.VOCAB, "Giao tiếp N4");
+        JlptTopic n4Kanji = buildTopic(41L, "N4_KANJI_01", "N4", JlptSkillType.KANJI, "Gia đình N4");
+        JlptTopic n4Grammar = buildTopic(51L, "N4_GRAMMAR_01", "N4", JlptSkillType.GRAMMAR, "Khả năng N4");
+
+        when(topicRepository.findAllByJlptLevelAndPublishedTrueOrderBySkillTypeAscDisplayOrderAscIdAsc("N4"))
+                .thenReturn(List.of(n4Vocab, n4Kanji, n4Grammar));
+        when(vocabItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(31L, 8187L)));
+        when(kanjiItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(41L, 500L)));
+        when(grammarPointRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(51L, 43L)));
+
+        JlptLevelDetailDto n4Detail = jlptRoadmapService.getLevelDetail("n4", null);
+        assertEquals("N4", n4Detail.getLevel());
+        assertTrue(n4Detail.isAvailable());
+        assertEquals(1, n4Detail.getVocabTopics().size());
+        assertEquals(1, n4Detail.getKanjiTopics().size());
+        assertEquals(1, n4Detail.getGrammarTopics().size());
+
+        List<JlptTopicVocabItem> n4Items = List.of(
+                JlptTopicVocabItem.builder().id(201L).topic(n4Vocab)
+                        .dictionaryEntry(createSampleEntry(8187L, "お礼", "おれい", "orei", "0", "lời cảm ơn", "お礼を言う"))
+                        .coreMeaningVi("lời cảm ơn").displayOrder(1).build(),
+                JlptTopicVocabItem.builder().id(202L).topic(n4Vocab)
+                        .dictionaryEntry(createSampleEntry(8188L, "挨拶", "あいさつ", "aisatsu", "1", "chào hỏi", "挨拶する"))
+                        .coreMeaningVi("chào hỏi").displayOrder(2).build(),
+                JlptTopicVocabItem.builder().id(203L).topic(n4Vocab)
+                        .dictionaryEntry(createSampleEntry(8189L, "返事", "へんじ", "henji", "3", "trả lời", "返事をする"))
+                        .coreMeaningVi("trả lời").displayOrder(3).build(),
+                JlptTopicVocabItem.builder().id(204L).topic(n4Vocab)
+                        .dictionaryEntry(createSampleEntry(8190L, "相談", "そうだん", "soudan", "0", "bàn bạc", "相談する"))
+                        .coreMeaningVi("bàn bạc").displayOrder(4).build()
+        );
+        when(topicRepository.findByIdAndPublishedTrue(31L)).thenReturn(Optional.of(n4Vocab));
+        when(vocabItemRepository.findAllWithEntryByTopicId(31L)).thenReturn(n4Items);
+        when(vocabItemRepository.findAllWithEntryByLevel("N4")).thenReturn(n4Items);
+
+        JlptTopicQuizDto n4Quiz = jlptRoadmapService.getTopicQuiz(31L);
+        assertEquals("N4", n4Quiz.getJlptLevel());
+        assertEquals(4, n4Quiz.getQuestions().size());
+        for (JlptQuizQuestionDto question : n4Quiz.getQuestions()) {
+            assertEquals(4, question.getOptions().size());
+            assertEquals(4, question.getOptions().stream().distinct().count());
+        }
+        verify(vocabItemRepository).findAllWithEntryByLevel("N4");
+    }
+
+    @Test
+    void getRoadmapOverviewAndDetailShouldSupportN5N4N3IndependentlyWhileN2N1Locked() {
+        JlptTopic n4Vocab = buildTopic(31L, "N4_VOCAB_01", "N4", JlptSkillType.VOCAB, "Giao tiếp N4");
+        JlptTopic n3Vocab = buildTopic(61L, "N3_VOCAB_01", "N3", JlptSkillType.VOCAB, "Phát triển bản thân");
+        JlptTopic n3Kanji = buildTopic(81L, "N3_KANJI_01", "N3", JlptSkillType.KANJI, "Chính trị & Pháp luật");
+        JlptTopic n3Grammar = buildTopic(101L, "N3_GRAMMAR_01", "N3", JlptSkillType.GRAMMAR, "Thời điểm & Diễn biến");
+
+        when(topicRepository.findAllByPublishedTrueOrderByDisplayOrderAscIdAsc())
+                .thenReturn(List.of(vocabTopic, n4Vocab, n3Vocab, n3Kanji, n3Grammar));
+        when(vocabItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of(pair(1L, 1L)));
+        when(kanjiItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of());
+        when(grammarPointRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of());
+        when(vocabItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(31L, 8187L)));
+        when(kanjiItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of());
+        when(grammarPointRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of());
+        when(vocabItemRepository.findTopicItemPairsByLevel("N3"))
+                .thenReturn(List.of(pair(61L, 156L), pair(61L, 9001L)));
+        when(kanjiItemRepository.findTopicItemPairsByLevel("N3")).thenReturn(List.of(pair(81L, 420L)));
+        when(grammarPointRepository.findTopicItemPairsByLevel("N3")).thenReturn(List.of(pair(101L, 91L)));
+
+        when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("user@komorebi.jp", "user@komorebi.jp"))
+                .thenReturn(Optional.of(learner));
+        when(itemProgressRepository.findAllByUserId(1L)).thenReturn(List.of(
+                UserJlptItemProgress.builder()
+                        .user(learner).itemType(JlptSkillType.VOCAB).itemId(156L)
+                        .status(JlptProgressStatus.LEARNED).build(),
+                UserJlptItemProgress.builder()
+                        .user(learner).itemType(JlptSkillType.KANJI).itemId(420L)
+                        .status(JlptProgressStatus.LEARNED).build()
+        ));
+        when(quizResultRepository.findAllByUserId(1L)).thenReturn(List.of());
+
+        List<JlptLevelOverviewDto> overview = jlptRoadmapService.getRoadmapOverview("user@komorebi.jp");
+
+        assertEquals(5, overview.size());
+        assertTrue(overview.get(0).isAvailable());
+        assertEquals(0, overview.get(0).getLearnedVocab());
+        assertTrue(overview.get(1).isAvailable());
+        assertEquals(0, overview.get(1).getLearnedVocab());
+
+        JlptLevelOverviewDto n3 = overview.get(2);
+        assertEquals("N3", n3.getLevel());
+        assertTrue(n3.isAvailable());
+        assertEquals(2, n3.getTotalVocab());
+        assertEquals(1, n3.getLearnedVocab());
+        assertEquals(1, n3.getTotalKanji());
+        assertEquals(1, n3.getLearnedKanji());
+        assertEquals(1, n3.getTotalGrammar());
+        assertEquals(0, n3.getLearnedGrammar());
+        assertEquals(50, n3.getCompletionPercent());
+        assertEquals(61L, n3.getRecommendedNextTopic().getId());
+
+        assertFalse(overview.get(3).isAvailable());
+        assertFalse(overview.get(4).isAvailable());
+
+        when(topicRepository.findAllByJlptLevelAndPublishedTrueOrderBySkillTypeAscDisplayOrderAscIdAsc("N3"))
+                .thenReturn(List.of(n3Vocab, n3Kanji, n3Grammar));
+        JlptLevelDetailDto n3Detail = jlptRoadmapService.getLevelDetail("n3", "user@komorebi.jp");
+        assertTrue(n3Detail.isAvailable());
+        assertEquals(1, n3Detail.getVocabTopics().size());
+        assertEquals(1, n3Detail.getKanjiTopics().size());
+        assertEquals(1, n3Detail.getGrammarTopics().size());
+    }
+
+    private JlptTopic buildTopic(Long id, String code, String level, JlptSkillType skill, String title) {
+        return JlptTopic.builder()
+                .id(id)
+                .code(code)
+                .jlptLevel(level)
+                .skillType(skill)
+                .title(title)
+                .description(title)
+                .displayOrder(1)
+                .estimatedMinutes(20)
+                .published(true)
+                .build();
+    }
+
     private JlptTopicItemProjection pair(Long topicId, Long itemId) {
         return new JlptTopicItemProjection() {
             @Override

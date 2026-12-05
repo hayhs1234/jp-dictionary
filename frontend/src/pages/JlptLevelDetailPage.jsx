@@ -88,6 +88,13 @@ export default function JlptLevelDetailPage() {
   }, []);
 
   useEffect(() => {
+    setRawTopicDetail(null);
+    setQuizModalOpen(false);
+    setBatchModalOpen(false);
+    setInspectEntryId(null);
+  }, [normalizedLevel]);
+
+  useEffect(() => {
     if (!authLoading) {
       loadLevel();
     }
@@ -134,7 +141,13 @@ export default function JlptLevelDetailPage() {
     setProgressError('');
 
     if (!isAuthenticated) {
-      setGuestItemLearned(skillType, itemId, topicDetail.topic.id, nextLearned);
+      setGuestItemLearned(
+        skillType,
+        itemId,
+        topicDetail.topic.id,
+        nextLearned,
+        topicDetail.topic.jlptLevel
+      );
       setGuestRevision((prev) => prev + 1);
       return;
     }
@@ -371,6 +384,7 @@ export default function JlptLevelDetailPage() {
         </div>
       ) : topicDetail?.topic?.skillType === 'VOCAB' ? (
         <JlptVocabTopicDetail
+          key={topicDetail.topic.id}
           topicDetail={topicDetail}
           pendingItemId={pendingItemId}
           onBack={handleBackToTopics}
@@ -381,6 +395,7 @@ export default function JlptLevelDetailPage() {
         />
       ) : topicDetail?.topic?.skillType === 'KANJI' ? (
         <JlptKanjiGroupDetail
+          key={topicDetail.topic.id}
           topicDetail={topicDetail}
           pendingItemId={pendingItemId}
           onBack={handleBackToTopics}
@@ -389,6 +404,7 @@ export default function JlptLevelDetailPage() {
         />
       ) : topicDetail?.topic?.skillType === 'GRAMMAR' ? (
         <JlptGrammarGroupDetail
+          key={topicDetail.topic.id}
           topicDetail={topicDetail}
           pendingItemId={pendingItemId}
           onBack={handleBackToTopics}

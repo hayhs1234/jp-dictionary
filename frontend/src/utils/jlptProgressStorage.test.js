@@ -77,5 +77,57 @@ describe('jlptProgressStorage unit tests', () => {
     const afterReset = loadGuestProgress();
     assert.equal(afterReset.items.VOCAB['1001'], undefined);
   });
+
+  test('isolates guest progress per JLPT level across N5 and N4 on overview', () => {
+    mockLocalStorage();
+
+    setGuestItemLearned('VOCAB', 1001, 1, true, 'N5');
+    setGuestItemLearned('VOCAB', 8187, 31, true, 'N4');
+    setGuestItemLearned('KANJI', 150, 41, true, 'N4');
+    setGuestItemLearned('GRAMMAR', 43, 51, true, 'N4');
+
+    const overview = applyGuestProgressToOverview([
+      { level: 'N5', available: true, totalVocab: 2, totalKanji: 1, totalGrammar: 1 },
+      { level: 'N4', available: true, totalVocab: 2, totalKanji: 2, totalGrammar: 2 },
+      { level: 'N3', available: false },
+    ]);
+
+    assert.equal(overview[0].learnedVocab, 1);
+    assert.equal(overview[0].learnedKanji, 0);
+    assert.equal(overview[0].learnedGrammar, 0);
+    assert.equal(overview[0].completionPercent, 25);
+
+    assert.equal(overview[1].learnedVocab, 1);
+    assert.equal(overview[1].learnedKanji, 1);
+    assert.equal(overview[1].learnedGrammar, 1);
+    assert.equal(overview[1].completionPercent, 50);
+
+    assert.equal(overview[2].available, false);
+  });
+
+  test('isolates N5, N4, N3 progress and infers N3 level from topic ids 61..120', () => {
+    mockLocalStorage();
+
+    setGuestItemLearned('VOCAB', 1001, 1, true);
+    setGuestItemLearned('VOCAB', 8187, 31, true);
+    setGuestItemLearned('VOCAB', 9001, 61, true);
+    setGuestItemLearned('KANJI', 420, 81, true, 'N3');
+    setGuestItemLearned('GRAMMAR', 91, 101, true);
+
+    const overview = applyGuestProgressToOverview([
+      { level: 'N5', available: true, totalVocab: 2, totalKanji: 1, totalGrammar: 1 },
+      { level: 'N4', available: true, totalVocab: 2, totalKanji: 1, totalGrammar: 1 },
+      { level: 'N3', available: true, totalVocab: 4, totalKanji: 4, totalGrammar: 2 },
+      { level: 'N2', available: false },
+    ]);
+
+    assert.equal(overview[0].learnedVocab, 1);
+    assert.equal(overview[1].learnedVocab, 1);
+    assert.equal(overview[2].learnedVocab, 1);
+    assert.equal(overview[2].learnedKanji, 1);
+    assert.equal(overview[2].learnedGrammar, 1);
+    assert.equal(overview[2].completionPercent, 30);
+    assert.equal(overview[3].available, false);
+  });
 });
 

@@ -10,6 +10,7 @@ function createEmptyProgress() {
       GRAMMAR: {},
     },
     itemTopics: {},
+    itemLevels: {},
     quizzes: {},
   };
 }
@@ -26,6 +27,7 @@ export function loadGuestProgress() {
       GRAMMAR: raw.items?.GRAMMAR || {},
     },
     itemTopics: raw.itemTopics && typeof raw.itemTopics === 'object' ? raw.itemTopics : {},
+    itemLevels: raw.itemLevels && typeof raw.itemLevels === 'object' ? raw.itemLevels : {},
     quizzes: raw.quizzes && typeof raw.quizzes === 'object' ? raw.quizzes : {},
   };
 }
@@ -34,7 +36,21 @@ function saveGuestProgress(progress) {
   storage.set(GUEST_PROGRESS_KEY, progress);
 }
 
-export function setGuestItemLearned(skillType, itemId, topicId, learned) {
+function inferLegacyLevel(topicId) {
+  const num = Number(topicId);
+  if (num >= 1 && num <= 26) {
+    return 'N5';
+  }
+  if (num >= 31 && num <= 57) {
+    return 'N4';
+  }
+  if (num >= 61 && num <= 120) {
+    return 'N3';
+  }
+  return null;
+}
+
+export function setGuestItemLearned(skillType, itemId, topicId, learned, jlptLevel = null) {
   const progress = loadGuestProgress();
   const bucket = progress.items[skillType] || {};
   const idKey = String(itemId);
@@ -44,6 +60,12 @@ export function setGuestItemLearned(skillType, itemId, topicId, learned) {
     bucket[idKey] = 'LEARNED';
     if (topicId) {
       progress.itemTopics[mapKey] = Number(topicId);
+    }
+    const resolvedLevel = jlptLevel
+      ? String(jlptLevel).trim().toUpperCase()
+      : inferLegacyLevel(topicId);
+    if (resolvedLevel) {
+      progress.itemLevels[mapKey] = resolvedLevel;
     }
   } else {
     delete bucket[idKey];
@@ -87,8 +109,23 @@ function countLearnedInTopic(progress, skillType, topicId) {
   return count;
 }
 
-function countLearnedBySkill(progress, skillType) {
-  return Object.values(progress.items[skillType] || {}).filter((status) => status === 'LEARNED').length;
+function countLearnedBySkillAndLevel(progress, skillType, levelCode) {
+  const bucket = progress.items[skillType] || {};
+  const targetLevel = String(levelCode || '').toUpperCase();
+  let count = 0;
+
+  for (const [idKey, status] of Object.entries(bucket)) {
+    if (status !== 'LEARNED') {
+      continue;
+    }
+    const mapKey = `${skillType}:${idKey}`;
+    const storedLevel =
+      progress.itemLevels[mapKey] || inferLegacyLevel(progress.itemTopics[mapKey]);
+    if (String(storedLevel || '').toUpperCase() === targetLevel) {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 export function applyGuestProgressToTopicDetail(topicDetail) {
@@ -97,14 +134,21 @@ export function applyGuestProgressToTopicDetail(topicDetail) {
   }
   const progress = loadGuestProgress();
   const skillType = topicDetail.topic.skillType;
+  const topicLevel = topicDetail.topic.jlptLevel
+    ? String(topicDetail.topic.jlptLevel).toUpperCase()
+    : inferLegacyLevel(topicDetail.topic.id);
   const bucket = progress.items[skillType] || {};
 
   const mapItems = (items = []) =>
     items.map((item) => {
       const idKey = String(item.itemId);
+      const mapKey = `${skillType}:${idKey}`;
       const isLearned = bucket[idKey] === 'LEARNED';
       if (isLearned) {
-        progress.itemTopics[`${skillType}:${idKey}`] = topicDetail.topic.id;
+        progress.itemTopics[mapKey] = topicDetail.topic.id;
+        if (topicLevel) {
+          progress.itemLevels[mapKey] = topicLevel;
+        }
       }
       return {
         ...item,
@@ -193,14 +237,15 @@ export function applyGuestProgressToLevelDetail(levelDetail) {
 
 export function applyGuestProgressToOverview(overviews = []) {
   const progress = loadGuestProgress();
-  const learnedVocab = countLearnedBySkill(progress, 'VOCAB');
-  const learnedKanji = countLearnedBySkill(progress, 'KANJI');
-  const learnedGrammar = countLearnedBySkill(progress, 'GRAMMAR');
 
   return overviews.map((level) => {
-    if (!level.available || level.level !== 'N5') {
+    if (!level.available) {
       return level;
     }
+    const learnedVocab = countLearnedBySkillAndLevel(progress, 'VOCAB', level.level);
+    const learnedKanji = countLearnedBySkillAndLevel(progress, 'KANJI', level.level);
+    const learnedGrammar = countLearnedBySkillAndLevel(progress, 'GRAMMAR', level.level);
+
     const cappedVocab = Math.min(level.totalVocab || 0, learnedVocab);
     const cappedKanji = Math.min(level.totalKanji || 0, learnedKanji);
     const cappedGrammar = Math.min(level.totalGrammar || 0, learnedGrammar);

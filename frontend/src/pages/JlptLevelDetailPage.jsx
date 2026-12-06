@@ -234,7 +234,7 @@ export default function JlptLevelDetailPage() {
         </span>
         <h1 className="text-headline-sm font-bold text-on-surface">{levelDetail.title}</h1>
         <p className="text-body-md text-on-surface-variant">
-          {levelDetail.description} Nội dung chi tiết của mốc {levelDetail.level} đang được chuẩn bị để đảm bảo chất lượng như mốc N5.
+          {levelDetail.description} Nội dung chi tiết của mốc {levelDetail.level} đang được chuẩn bị để đảm bảo chất lượng như các mốc N5–N2.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <Link

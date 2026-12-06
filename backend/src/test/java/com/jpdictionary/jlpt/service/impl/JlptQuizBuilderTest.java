@@ -95,4 +95,64 @@ class JlptQuizBuilderTest {
                                 .build();
                 assertEquals("LƯỠNG, LƯỢNG (hai, cả hai)", JlptQuizBuilder.formatKanjiQuizAnswer(kanBoth));
         }
+
+        @Test
+        void buildKanjiQuestionsShouldSupportN2MixedLegacyAndCuratedKanjiWithoutDuplicates() {
+                JlptTopic n2Topic = JlptTopic.builder()
+                                .id(141L)
+                                .code("N2_KANJI_01")
+                                .jlptLevel("N2")
+                                .skillType(JlptSkillType.KANJI)
+                                .title("Chính trị, Nhà nước & Pháp quyền")
+                                .build();
+
+                KanjiEntry kanElephant = KanjiEntry.builder()
+                                .id(248L)
+                                .characterText("象")
+                                .hanViet("TƯỢNG (Hình tượng, con voi)")
+                                .meaning("Hình ảnh, hiện tượng, con voi.")
+                                .build();
+                KanjiEntry kanStatue = KanjiEntry.builder()
+                                .id(252L)
+                                .characterText("像")
+                                .hanViet("TƯỢNG (Hình tượng, bức tượng)")
+                                .meaning("Bức tượng, hình ảnh, tưởng tượng.")
+                                .build();
+                KanjiEntry kanOrder = KanjiEntry.builder()
+                                .id(701L)
+                                .characterText("律")
+                                .hanViet("LUẬT")
+                                .meaning("luật lệ, quy luật, nhịp điệu")
+                                .build();
+                KanjiEntry kanMeasure = JlptQuizBuilderTest.buildKanji(
+                                702L, "憲", "HIẾN", "hiến pháp, pháp điển");
+
+                List<JlptTopicKanjiItem> items = List.of(
+                                JlptTopicKanjiItem.builder().id(11L).topic(n2Topic)
+                                                .kanjiEntry(kanElephant).displayOrder(1).build(),
+                                JlptTopicKanjiItem.builder().id(12L).topic(n2Topic)
+                                                .kanjiEntry(kanStatue).displayOrder(2).build(),
+                                JlptTopicKanjiItem.builder().id(13L).topic(n2Topic)
+                                                .kanjiEntry(kanOrder).displayOrder(3).build(),
+                                JlptTopicKanjiItem.builder().id(14L).topic(n2Topic)
+                                                .kanjiEntry(kanMeasure).displayOrder(4).build());
+
+                List<JlptQuizQuestionDto> questions = JlptQuizBuilder.buildKanjiQuestions(items, items);
+                assertEquals(4, questions.size());
+                for (JlptQuizQuestionDto q : questions) {
+                        assertEquals(4, q.getOptions().size());
+                        assertEquals(4, q.getOptions().stream().distinct().count());
+                }
+                assertEquals("LUẬT (luật lệ, quy luật)", JlptQuizBuilder.formatKanjiQuizAnswer(kanOrder));
+                assertEquals("HIẾN (hiến pháp, pháp điển)", JlptQuizBuilder.formatKanjiQuizAnswer(kanMeasure));
+        }
+
+        private static KanjiEntry buildKanji(Long id, String ch, String hv, String meaning) {
+                return KanjiEntry.builder()
+                                .id(id)
+                                .characterText(ch)
+                                .hanViet(hv)
+                                .meaning(meaning)
+                                .build();
+        }
 }

@@ -129,5 +129,33 @@ describe('jlptProgressStorage unit tests', () => {
     assert.equal(overview[2].completionPercent, 30);
     assert.equal(overview[3].available, false);
   });
+
+  test('isolates N5, N4, N3, N2 progress and infers N2 level from topic ids 121..180', () => {
+    mockLocalStorage();
+
+    setGuestItemLearned('VOCAB', 1001, 1, true);
+    setGuestItemLearned('VOCAB', 8187, 31, true);
+    setGuestItemLearned('VOCAB', 9001, 61, true);
+    setGuestItemLearned('VOCAB', 181, 121, true);
+    setGuestItemLearned('KANJI', 700, 141, true);
+    setGuestItemLearned('GRAMMAR', 161, 161, true, 'N2');
+
+    const overview = applyGuestProgressToOverview([
+      { level: 'N5', available: true, totalVocab: 2, totalKanji: 1, totalGrammar: 1 },
+      { level: 'N4', available: true, totalVocab: 2, totalKanji: 1, totalGrammar: 1 },
+      { level: 'N3', available: true, totalVocab: 2, totalKanji: 1, totalGrammar: 1 },
+      { level: 'N2', available: true, totalVocab: 4, totalKanji: 4, totalGrammar: 2 },
+      { level: 'N1', available: false },
+    ]);
+
+    assert.equal(overview[0].learnedVocab, 1);
+    assert.equal(overview[1].learnedVocab, 1);
+    assert.equal(overview[2].learnedVocab, 1);
+    assert.equal(overview[3].learnedVocab, 1);
+    assert.equal(overview[3].learnedKanji, 1);
+    assert.equal(overview[3].learnedGrammar, 1);
+    assert.equal(overview[3].completionPercent, 30);
+    assert.equal(overview[4].available, false);
+  });
 });
 

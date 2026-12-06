@@ -147,6 +147,53 @@ class JlptQuizBuilderTest {
                 assertEquals("HIẾN (hiến pháp, pháp điển)", JlptQuizBuilder.formatKanjiQuizAnswer(kanMeasure));
         }
 
+        @Test
+        void buildKanjiQuestionsShouldSupportN1MixedLegacyAndCuratedKanjiWithoutDuplicates() {
+                JlptTopic n1Topic = JlptTopic.builder()
+                                .id(201L)
+                                .code("N1_KANJI_01")
+                                .jlptLevel("N1")
+                                .skillType(JlptSkillType.KANJI)
+                                .title("Triết học, Tư duy & Lập luận")
+                                .build();
+
+                KanjiEntry kanAmbiguous = KanjiEntry.builder()
+                                .id(54L)
+                                .characterText("曖")
+                                .hanViet("ÁI (Mập mờ)")
+                                .meaning("Tối tăm, mơ hồ, không rõ ràng.")
+                                .build();
+                KanjiEntry kanObscure = KanjiEntry.builder()
+                                .id(55L)
+                                .characterText("昧")
+                                .hanViet("MUỘI (U ám, mơ hồ)")
+                                .meaning("U mê, tăm tối, mập mờ.")
+                                .build();
+                KanjiEntry kanManifest = JlptQuizBuilderTest.buildKanji(
+                                1101L, "顕", "HIỂN", "rõ rệt, hiển hiện");
+                KanjiEntry kanEntangle = JlptQuizBuilderTest.buildKanji(
+                                1102L, "葛", "CÁT", "sắn dây, rắc rối giằng xé");
+
+                List<JlptTopicKanjiItem> items = List.of(
+                                JlptTopicKanjiItem.builder().id(21L).topic(n1Topic)
+                                                .kanjiEntry(kanAmbiguous).displayOrder(1).build(),
+                                JlptTopicKanjiItem.builder().id(22L).topic(n1Topic)
+                                                .kanjiEntry(kanObscure).displayOrder(2).build(),
+                                JlptTopicKanjiItem.builder().id(23L).topic(n1Topic)
+                                                .kanjiEntry(kanManifest).displayOrder(3).build(),
+                                JlptTopicKanjiItem.builder().id(24L).topic(n1Topic)
+                                                .kanjiEntry(kanEntangle).displayOrder(4).build());
+
+                List<JlptQuizQuestionDto> questions = JlptQuizBuilder.buildKanjiQuestions(items, items);
+                assertEquals(4, questions.size());
+                for (JlptQuizQuestionDto q : questions) {
+                        assertEquals(4, q.getOptions().size());
+                        assertEquals(4, q.getOptions().stream().distinct().count());
+                }
+                assertEquals("HIỂN (rõ rệt, hiển hiện)", JlptQuizBuilder.formatKanjiQuizAnswer(kanManifest));
+                assertEquals("CÁT (sắn dây, rắc rối giằng xé)", JlptQuizBuilder.formatKanjiQuizAnswer(kanEntangle));
+        }
+
         private static KanjiEntry buildKanji(Long id, String ch, String hv, String meaning) {
                 return KanjiEntry.builder()
                                 .id(id)

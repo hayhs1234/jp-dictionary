@@ -1,6 +1,6 @@
 # Lộ Trình JLPT (`jlpt-roadmap`)
 
-**Trạng thái:** Hoàn thành Phase 1 (Mốc N5 + Khung tổng quan N5–N1), Phase 2 (Mốc N4), Phase 3 (Mốc N3) & Phase 4 (Mốc N2) • Chưa triển khai dữ liệu N1  
+**Trạng thái:** Hoàn thành cả 5 Phase: Khung tổng quan N5–N1, Mốc N5 (Phase 1), Mốc N4 (Phase 2), Mốc N3 (Phase 3), Mốc N2 (Phase 4) & Mốc N1 (Phase 5)  
 **Cập nhật lần cuối:** 2026-12-06
 
 ---
@@ -35,6 +35,11 @@
   - **Hán tự N2 (380 chữ Hán / 16 nhóm):** Đảm bảo 0 trùng lặp với 604 Kanji N5–N3 (`V18..V20`), chèn và làm giàu dữ liệu qua bảng tạm `tmp_n2_kanji_seed` (`frequency_rank` 687–1066), đồng bộ lại `jlpt_level = 'N2'` cho 33 Kanji N2 từng gắn nhãn `N1` trong `V10`/`V4` và tự động điền nghĩa tiếng Việt cho các bản ghi tiếng Anh hoặc cache tự động (`HÁN TỰ (%`).
   - **Ngữ pháp N2 (98 mẫu / 14 nhóm chức năng):** Các điểm ngữ pháp `id 161..258` không trùng với `V18..V20`, kèm 196 câu ví dụ thuần kana ở trường đọc và 70 câu hỏi trắc nghiệm ngữ pháp cân bằng đáp án (5 câu/nhóm).
   - Đã kiểm chứng `V21` chạy thành công trên MySQL (`japanese_learning_db`), `hibernate.ddl-auto: validate` pass, `DictionarySearchIndexInitializer` đồng bộ 378 mục từ mới, và kiểm tra HTTP qua toàn bộ 45 chủ đề N2.
+- [x] **Dữ liệu chuẩn mốc N1** tại `backend/src/main/resources/db/migration/V22__seed_jlpt_n1_roadmap.sql`:
+  - **Từ vựng N1 (450 từ / 18 chủ đề, `id 181..198`):** Kế thừa 18 từ N1 có sẵn trong `V2`/`V10` (`26`, `27`, `199..212`, `246`, `247`) và bổ sung 432 từ N1 biên soạn (`N1-101..N1-532`, `frequency_rank` 1024–1455) qua bảng tạm `tmp_n1_vocab_seed`, 0 trùng lặp với 1,092 từ trong `V2..V21`.
+  - **Hán tự N1 (450 chữ Hán / 18 nhóm, `id 201..218`):** Kế thừa toàn bộ 11 Kanji N1 chưa dùng từ `V4`/`V10` (`唆, 妥, 昧, 曖, 羅, 蔽, 藤, 貫, 遂, 隠, 顕`), đảm bảo 0 trùng lặp với 984 Kanji N5–N2 đã map hay 8 Kanji N5/N4 sót lại, chèn và làm giàu dữ liệu qua bảng tạm `tmp_n1_kanji_seed` (`frequency_rank` 1067–1516, 25 chữ/nhóm) với `jlpt_level = 'N1'` và bổ sung nghĩa tiếng Việt cho bản ghi tiếng Anh hoặc cache tự động (`HÁN TỰ (%`).
+  - **Ngữ pháp N1 (112 mẫu / 16 nhóm chức năng, `id 221..236`):** Các điểm ngữ pháp `id 259..370` (7 mẫu/nhóm) không trùng với 258 mẫu N5–N2 trong `V18..V21`, kèm 224 câu ví dụ thuần kana ở trường đọc và 80 câu hỏi trắc nghiệm ngữ pháp cân bằng đáp án (`20/20/20/20` qua `0..3`, 5 câu/nhóm).
+  - Đã kiểm chứng `V22` chạy thành công trên MySQL (`japanese_learning_db`), `hibernate.ddl-auto: validate` pass, `DictionarySearchIndexServiceImpl` đồng bộ 432 mục từ mới vào `dictionary_search_index`, và kiểm tra HTTP qua toàn bộ 52 chủ đề N1 cùng API tìm kiếm/tra cứu từ điển & Hán tự.
 
 ### B. Backend (`com.jpdictionary.jlpt`)
 - [x] **Enums, Entities & Repositories:** Đầy đủ cho 8 bảng mới, tối ưu truy vấn tránh N+1.
@@ -46,25 +51,25 @@
   - Đồng bộ 1-click cả chủ đề Từ vựng vào bộ Flashcard (`POST /jlpt/topics/{topicId}/flashcard-deck`): tạo bộ thẻ mới hoặc thêm vào bộ có sẵn, tự động bỏ qua từ đã tồn tại.
 - [x] **Bảo mật (`SecurityConfig.java`):** Cho phép khách truy cập các endpoint đọc (`GET /jlpt/**`) và nộp quiz (`POST /jlpt/topics/*/quiz/submit`); yêu cầu đăng nhập JWT cho lưu tiến độ DB và đồng bộ Flashcard Deck.
 - [x] **Kiểm thử & Chuẩn code:**
-  - `JlptRoadmapServiceImplTest` (bao gồm unit test đa cấp độ N5–N2 cô lập tiến độ trong khi giữ N1 khóa và dùng pool gây nhiễu riêng cho N2), `JlptQuizBuilderTest` (test chống trùng đáp án Hán Việt gồm dữ liệu N2 hỗn hợp cũ + mới và xử lý chữ quốc tự `畑` / ngoặc lồng), và `JlptRoadmapSecurityIntegrationTest`.
+  - `JlptRoadmapServiceImplTest` (bao gồm unit test đa cấp độ N5–N1 cô lập tiến độ và test pool gây nhiễu riêng cho N1/N2), `JlptQuizBuilderTest` (test chống trùng đáp án Hán Việt gồm dữ liệu N1/N2 hỗn hợp cũ + mới và xử lý chữ quốc tự `畑` / ngoặc lồng), và `JlptRoadmapSecurityIntegrationTest`.
   - Cập nhật `@MockitoBean` trên 6 file `@SpringBootTest` cũ (`JpDictionaryApplicationTests`, `AuthSecurityIntegrationTest`, `DictionaryCachingIntegrationTest`, `MeilisearchContextWiringTest`, `DeckSecurityIntegrationTest`, `PublicDeckSecurityIntegrationTest`).
-  - `.\mvnw.cmd checkstyle:check test` pass sạch Checkstyle (0 vi phạm) và toàn bộ 138/138 unit/integration tests.
+  - `.\mvnw.cmd checkstyle:check test` pass sạch Checkstyle (0 vi phạm) và toàn bộ 141/141 unit/integration tests.
 
 ### C. Frontend (`frontend/src`)
-- [x] **Service & Lưu tiến độ khách đa cấp độ:** `jlptService.js` + `jlptProgressStorage.js` (lưu tạm tiến độ kèm `itemLevels` trong `localStorage` để tách biệt tiến độ N5/N4/N3/N2, suy luận tương thích ngược topic `1..26` -> `N5`, `31..57` -> `N4`, `61..120` -> `N3`, `121..180` -> `N2`) + unit tests (`jlptProgressStorage.test.js`).
+- [x] **Service & Lưu tiến độ khách đa cấp độ:** `jlptService.js` + `jlptProgressStorage.js` (lưu tạm tiến độ kèm `itemLevels` trong `localStorage` để tách biệt tiến độ N5/N4/N3/N2/N1, suy luận tương thích ngược topic `1..26` -> `N5`, `31..57` -> `N4`, `61..120` -> `N3`, `121..180` -> `N2`, `181..240` -> `N1`) + unit tests (`jlptProgressStorage.test.js`).
 - [x] **Điều hướng & Routing:** Gắn `/jlpt-roadmap` và `/jlpt-roadmap/:level` vào `AppRouter.jsx`; thay link `#` trên `Header.jsx` (cả desktop và mobile navigation).
 - [x] **Trang tổng quan (`JlptRoadmapOverviewPage.jsx`):**
   - Bước 0 dẫn sang `/kana` (Hiragana & Katakana) cho người mới bắt đầu.
-  - 5 card mốc N5–N1: N5, N4, N3 và N2 hiển thị % tiến độ, 3 chỉ số Từ vựng/Hán tự/Ngữ pháp, nút *"Tiếp tục học"* (hoặc *"Bắt đầu học N5/N4/N3/N2"*); N1 hiển thị thẻ định hướng kèm nhãn *"Sắp ra mắt"*.
+  - 5 card mốc N5–N1: cả 5 mốc N5, N4, N3, N2 và N1 hiển thị % tiến độ, 3 chỉ số Từ vựng/Hán tự/Ngữ pháp, nút *"Tiếp tục học"* (hoặc *"Bắt đầu học N5/N4/N3/N2/N1"*).
 - [x] **Trang chi tiết cấp độ (`JlptLevelDetailPage.jsx`) & Components:**
-  - Giao diện 3 tab tách biệt: **Từ vựng (theo chủ đề)**, **Hán tự (theo nhóm)**, **Ngữ pháp (theo chức năng)**; đồng bộ trạng thái qua URL query `?tab=...&topicId=...`, tự động reset state/modal và re-mount card filter theo `topic.id` khi chuyển cấp độ hoặc chủ đề, cùng thông báo điều hướng fallback cho các mốc đã mở (`như các mốc N5–N2`).
+  - Giao diện 3 tab tách biệt: **Từ vựng (theo chủ đề)**, **Hán tự (theo nhóm)**, **Ngữ pháp (theo chức năng)**; đồng bộ trạng thái qua URL query `?tab=...&topicId=...`, tự động reset state/modal và re-mount card filter theo `topic.id` khi chuyển cấp độ hoặc chủ đề, cùng thông báo điều hướng fallback cho các mốc chính thức (`như các mốc chính thức trong lộ trình JLPT.`).
   - Nhãn cấp độ động (`topicDetail.topic.jlptLevel`) thay cho chuỗi cứng `"N5"` trên `JlptVocabTopicDetail.jsx` và `JlptKanjiGroupDetail.jsx`.
   - Danh sách chủ đề đánh số thứ tự `01`, `02`..., thanh tiến độ %, huy hiệu *"Gợi ý tiếp theo"* và *"Quiz"*.
   - Chi tiết Từ vựng (`JlptVocabTopicDetail.jsx`): lọc *Tất cả / Chưa thuộc / Đã thuộc*, phát âm TTS, nút **"Chi tiết"** mở Modal tra cứu `WordCard`, nút thêm từng từ (`AddToFlashcardControl`), nút **"Lưu cả chủ đề vào Flashcard"** (`JlptBatchFlashcardModal`), nút đánh dấu **"Đã thuộc"**.
   - Chi tiết Hán tự (`JlptKanjiGroupDetail.jsx`): thẻ Kanji với ô lưới, số nét, bộ thủ, Hán Việt, On/Kun, mẹo nhớ, từ mẫu, phát âm và đánh dấu **"Đã thuộc"**.
   - Chi tiết Ngữ pháp (`JlptGrammarGroupDetail.jsx`): cấu trúc, giải thích, hộp cảnh báo *"Lưu ý & lỗi hay nhầm"*, ví dụ kèm phát âm, đánh dấu **"Đã nắm vững"**.
   - Mini-quiz Modal (`JlptTopicQuizModal.jsx`): làm trắc nghiệm ngay trong bài, xem điểm, đáp án đúng/sai và giải thích từng câu.
-  - `npm test` (45/45 test), `npm run lint` (0 cảnh báo/lỗi) và `npm run build` đều chạy sạch.
+  - `npm test` (46/46 test), `npm run lint` (0 cảnh báo/lỗi) và `npm run build` đều chạy sạch.
 
 ---
 
@@ -74,7 +79,7 @@
 - [x] **Mốc N4 (`V19__seed_jlpt_n4_roadmap.sql`):** Hoàn thành ở Phase 2 (180 từ vựng, 132 Hán tự không giao thoa N5, 48 điểm ngữ pháp + 35 câu Quiz).
 - [x] **Mốc N3 (`V20__seed_jlpt_n3_roadmap.sql`):** Hoàn thành ở Phase 3 (330 từ vựng, 365 Hán tự không giao thoa N5/N4 chia 15 nhóm theo bộ thủ/ngữ nghĩa, 70 mẫu ngữ pháp + 50 câu Quiz).
 - [x] **Mốc N2 (`V21__seed_jlpt_n2_roadmap.sql`):** Hoàn thành ở Phase 4 (400 từ vựng, 380 Hán tự không giao thoa N5–N3 chia 16 nhóm, 98 mẫu ngữ pháp + 70 câu Quiz).
-- [ ] **Mốc N1:** Biên soạn và nạp Từ vựng, Hán tự, Ngữ pháp N1 + Quiz.
+- [x] **Mốc N1 (`V22__seed_jlpt_n1_roadmap.sql`):** Hoàn thành ở Phase 5 (450 từ vựng, 450 Hán tự không giao thoa N5–N2 chia 18 nhóm, 112 mẫu ngữ pháp + 80 câu Quiz).
 
 ### B. Tính năng mở rộng & Trải nghiệm học tập
 - [ ] **Kiểm thử giao diện trực tiếp trên trình duyệt (Chrome):** Tự chạy backend + frontend và test click thực tế toàn bộ luồng (vì bước browser subagent trước đó không kết nối được do Chrome chưa bật remote debugging).
@@ -86,7 +91,7 @@
 ---
 
 ## 3. Ghi Chú Kỹ Thuật Nhanh
-* `V18` (`N5`), `V19` (`N4`), `V20` (`N3`) và `V21` (`N2`) dùng bảng tạm (`tmp_n5_vocab_seed` / `tmp_n4_vocab_seed` / `tmp_n3_vocab_seed` / `tmp_n2_vocab_seed`) + lookup theo `(source_code = 'CURATED', source_entry_id)` nên **không hardcode `id` của `dictionary_entries`** — khi làm tiếp N1 cần dùng đúng cách này (cùng `tmp_n1_kanji_seed`) để không trùng ID hay ghi đè dữ liệu đang có trong DB.
+* `V18` (`N5`), `V19` (`N4`), `V20` (`N3`), `V21` (`N2`) và `V22` (`N1`) dùng bảng tạm (`tmp_n5_vocab_seed` / `tmp_n4_vocab_seed` / `tmp_n3_vocab_seed` / `tmp_n2_vocab_seed` / `tmp_n1_vocab_seed` + `tmp_n2_kanji_seed` / `tmp_n1_kanji_seed`) + lookup theo `(source_code = 'CURATED', source_entry_id)` nên **không hardcode `id` của `dictionary_entries`** để tránh trùng ID hay ghi đè dữ liệu đang có trong DB.
 * Khi thêm Repository JPA mới ở backend, nhớ thêm `@MockitoBean` vào 6 file test `@SpringBootTest` vì profile `test` tắt DataSource/Hibernate.
 * Lệnh kiểm tra nhanh:
   * Backend: `cd backend; .\mvnw.cmd checkstyle:check test`

@@ -47,6 +47,9 @@ function inferLegacyLevel(topicId) {
   if (num >= 61 && num <= 120) {
     return 'N3';
   }
+  if (num >= 121 && num <= 180) {
+    return 'N2';
+  }
   return null;
 }
 

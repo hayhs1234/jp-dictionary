@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
 import * as wanakana from 'wanakana';
 import Icon from '../common/Icon.jsx';
+import DictionaryModeTabs from './DictionaryModeTabs.jsx';
 import VirtualKeyboard from './VirtualKeyboard.jsx';
 import dictionaryService from '../../services/dictionaryService.js';
 
@@ -15,7 +15,6 @@ export default function SearchBar({
   onTypeChange,
   isLoading = false,
 }) {
-  const navigate = useNavigate();
   const [imeMode, setImeMode] = useState('romaji'); // 'romaji' | 'kana' | 'kanji'
   const [localInput, setLocalInput] = useState(searchTerm);
   const [suggestions, setSuggestions] = useState([]);
@@ -157,21 +156,7 @@ export default function SearchBar({
       <div className="flex flex-col space-y-space-md">
         {/* Search Mode Tabs & Keyboard Triggers */}
         <div className="flex flex-wrap items-center justify-between gap-space-sm">
-          <div className="flex items-center bg-surface-container p-1 rounded-lg">
-            <button
-              type="button"
-              className="px-space-md py-1 rounded text-label-md font-label-md transition-colors bg-surface-container-lowest text-primary font-bold shadow-xs"
-            >
-              Tra từ vựng
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/translate')}
-              className="px-space-md py-1 rounded text-label-md font-label-md transition-colors text-on-surface-variant hover:text-primary cursor-pointer"
-            >
-              Dịch câu / Đoạn văn
-            </button>
-          </div>
+          <DictionaryModeTabs activeTab="vocab" />
 
           <div className="flex items-center space-x-space-sm text-label-sm font-label-sm text-on-surface-variant">
             <span className="hidden sm:inline">Bộ gõ hỗ trợ:</span>

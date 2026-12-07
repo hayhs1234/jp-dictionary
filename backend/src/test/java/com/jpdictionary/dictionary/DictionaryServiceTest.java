@@ -1,6 +1,8 @@
 package com.jpdictionary.dictionary;
 
+import com.jpdictionary.common.exception.BadRequestException;
 import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
+import com.jpdictionary.dictionary.dto.KanjiPageDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.SynonymDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
@@ -27,6 +29,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -39,7 +43,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -360,6 +366,7 @@ class DictionaryServiceTest {
                 .onReadings("ショク")
                 .kunReadings("た-べる, く-う")
                 .meaning("Ăn uống, thực phẩm")
+                .radicals("食")
                 .build();
 
         when(kanjiEntryRepository.findByCharacterText("食")).thenReturn(Optional.of(kanji));
@@ -370,6 +377,49 @@ class DictionaryServiceTest {
         assertEquals(9, dto.getStrokeCount());
         assertEquals("THỰC (Ăn)", dto.getHanViet());
         assertEquals("Cấp độ N5", dto.getJlptLevel());
+        assertEquals("食", dto.getRadicals());
+    }
+
+    @Test
+    @DisplayName("Should reject non-kanji input before calling external API")
+    void testGetKanjiDetailRejectsNonKanji() {
+        assertThrows(BadRequestException.class, () -> dictionaryService.getKanjiDetail("a"));
+        assertThrows(BadRequestException.class, () -> dictionaryService.getKanjiDetail("あ"));
+        assertThrows(BadRequestException.class, () -> dictionaryService.getKanjiDetail("   "));
+        verify(kanjiEntryRepository, never()).findByCharacterText(anyString());
+        verify(kanjiExternalApiService, never()).fetchAndCacheKanji(anyString());
+    }
+
+    @Test
+    @DisplayName("Should search and paginate kanji entries with normalized JLPT filter")
+    void testSearchKanjiPaginationAndFilters() {
+        KanjiEntry kanji = KanjiEntry.builder()
+                .id(10L)
+                .characterText("苺")
+                .strokeCount(8)
+                .jlptLevel("Ngoài JLPT")
+                .hanViet("HÁN TỰ (苺)")
+                .onReadings("バイ, マイ")
+                .kunReadings("いちご")
+                .meaning("strawberry")
+                .radicals("艹")
+                .build();
+
+        when(kanjiEntryRepository.searchKanjiEntries(
+                eq("苺"),
+                eq("Ngoài JLPT"),
+                eq(PageRequest.of(0, 24))))
+                .thenReturn(new PageImpl<>(List.of(kanji), PageRequest.of(0, 24), 1));
+
+        KanjiPageDto page = dictionaryService.searchKanji(" 苺 ", "other", -1, 0);
+        assertNotNull(page);
+        assertEquals(1, page.getItems().size());
+        assertEquals("苺", page.getItems().get(0).getCharacter());
+        assertEquals("艹", page.getItems().get(0).getRadicals());
+        assertEquals(0, page.getPage());
+        assertEquals(24, page.getSize());
+        assertEquals(1L, page.getTotalItems());
+        assertEquals(1, page.getTotalPages());
     }
 
     @Test

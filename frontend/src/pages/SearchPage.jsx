@@ -84,7 +84,7 @@ export default function SearchPage() {
               searchTerm={searchTerm}
             />
           )}
-          <WordCard word={currentWord} isLoading={isLoading || isDetailLoading} />
+          <WordCard word={currentWord} isLoading={isLoading || isDetailLoading} searchQuery={searchTerm} />
         </section>
 
         <aside className="lg:col-span-4 flex flex-col space-y-space-lg">

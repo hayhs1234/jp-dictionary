@@ -75,7 +75,7 @@ export default function HomePage() {
             />
           )}
 
-          <WordCard word={currentWord} isLoading={isLoading || isDetailLoading} />
+          <WordCard word={currentWord} isLoading={isLoading || isDetailLoading} searchQuery={searchTerm} />
         </section>
 
         {/* RIGHT COLUMN (4 COLS): SEARCH RADAR */}

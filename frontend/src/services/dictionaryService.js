@@ -647,11 +647,42 @@ export const dictionaryService = {
   },
 
   /**
-   * Get kanji breakdown details for a single character
+   * Search & paginate Kanji entries in local DB
+   */
+  async searchKanji({ q = '', jlpt = 'all', page = 0, size = 24 } = {}) {
+    try {
+      const res = await axiosClient.get('/dictionary/kanji', {
+        params: {
+          q: q.trim(),
+          jlpt,
+          page,
+          size,
+        },
+      });
+      const data = res?.data !== undefined ? res.data : res;
+      if (data && Array.isArray(data.items)) {
+        return data;
+      }
+    } catch {
+      // fall back to empty page below
+    }
+    return {
+      items: [],
+      page: 0,
+      size,
+      totalItems: 0,
+      totalPages: 0,
+    };
+  },
+
+  /**
+   * Get kanji breakdown details for a single character (auto-fetches & caches if missing)
    */
   async getKanji(char) {
+    const clean = String(char || '').trim();
+    if (!clean) return null;
     try {
-      const res = await axiosClient.get(`/dictionary/kanji/${char}`);
+      const res = await axiosClient.get(`/dictionary/kanji/${encodeURIComponent(clean)}`);
       const data = res?.data !== undefined ? res.data : res;
       if (data && data.character) {
         return data;

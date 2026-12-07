@@ -2,6 +2,7 @@ package com.jpdictionary.dictionary.controller;
 
 import com.jpdictionary.common.response.ApiResponse;
 import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
+import com.jpdictionary.dictionary.dto.KanjiPageDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
 import com.jpdictionary.dictionary.dto.WordSummaryDto;
@@ -45,6 +46,17 @@ public class DictionaryController {
     ) {
         List<SuggestionDto> suggestions = dictionaryService.getSuggestions(query);
         return ResponseEntity.ok(ApiResponse.success(suggestions));
+    }
+
+    @GetMapping("/kanji")
+    public ResponseEntity<ApiResponse<KanjiPageDto>> searchKanji(
+            @RequestParam(name = "q", required = false) String query,
+            @RequestParam(name = "jlpt", required = false) String jlpt,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "24") int size
+    ) {
+        KanjiPageDto result = dictionaryService.searchKanji(query, jlpt, page, size);
+        return ResponseEntity.ok(ApiResponse.success(result));
     }
 
     @GetMapping("/kanji/{character}")

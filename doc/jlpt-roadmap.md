@@ -82,10 +82,10 @@
 - [x] **Mốc N1 (`V22__seed_jlpt_n1_roadmap.sql`):** Hoàn thành ở Phase 5 (450 từ vựng, 450 Hán tự không giao thoa N5–N2 chia 18 nhóm, 112 mẫu ngữ pháp + 80 câu Quiz).
 
 ### B. Tính năng mở rộng & Trải nghiệm học tập
-- [ ] **Kiểm thử giao diện trực tiếp trên trình duyệt (Chrome):** Tự chạy backend + frontend và test click thực tế toàn bộ luồng (vì bước browser subagent trước đó không kết nối được do Chrome chưa bật remote debugging).
+- [x] **Kiểm thử giao diện trực tiếp trên trình duyệt (Chrome):** Đã kiểm thử thực tế toàn bộ luồng trên `http://localhost:5173` (Tổng quan N5–N1, Chi tiết N5–N1 qua 3 tab, lọc từ, WordCard, lưu tiến độ `localStorage`, Mini-quiz Từ vựng/Hán tự/Ngữ pháp, trang `/search`, `/kana`, `/community-decks`, responsive `360px`/`390px`/`1024px`/`1280px`) và xử lý 2 lỗi nhỏ ghi nhận được (`V23__fix_jlpt_n5_vocab_part_of_speech.sql` cho `N5-101` / `N5-119`, responsive `Header.jsx`).
 - [ ] **Đồng bộ tiến độ khách lên tài khoản khi đăng nhập:** Hiện nếu học ở chế độ khách (`localStorage`) rồi mới đăng nhập, tiến độ tạm chưa tự động đẩy lên MySQL.
 - [ ] **Ôn tập SRS cho Hán tự & Ngữ pháp:** Module `flashcard` hiện tại (`Flashcard` entity) chỉ gắn với `dictionary_entries` (Từ vựng), nên Hán tự và Ngữ pháp chưa có nút lưu sang Flashcard SRS riêng (chỉ mới có tick *Đã thuộc* và *Mini-quiz*).
-- [ ] **Liên kết luyện viết nét Kanji:** Kết nối từ thẻ Kanji trong Lộ trình JLPT sang trang luyện viết chữ Hán (khi hoàn thiện `KanjiPage.jsx`, hiện `KanjiPage.jsx` vẫn là trang khung).
+- [x] **Liên kết luyện viết nét Kanji:** Đã hoàn thiện `KanjiPage.jsx` (tra cứu & tự lưu Kanji từ `kanjiapi.dev`, lọc theo JLPT, phát thứ tự nét KanjiVG, luyện viết Canvas) và gắn nút *"Luyện viết"* trên thẻ Kanji trong `JlptKanjiGroupDetail.jsx` cùng `KanjiCard.jsx` trỏ sang `/kanji?char=...`.
 - [ ] **Tối ưu cache & Admin CMS (khi dữ liệu N4–N1 phình to):** Tách cache cho phần khung kiến thức tĩnh trong `CacheConfig.java` (tránh cache lẫn tiến độ cá nhân) và cân nhắc trang Admin CRUD chủ đề/ngữ pháp thay cho viết tay SQL migration.
 
 ---

@@ -17,5 +17,6 @@ public class KanjiBreakdownDto {
     private String onReadings;
     private String kunReadings;
     private String meaning;
+    private String radicals;
 }
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import Icon from '../components/common/Icon.jsx';
+import DictionaryModeTabs from '../components/dictionary/DictionaryModeTabs.jsx';
 import BilingualSentenceView from '../components/translation/BilingualSentenceView.jsx';
 import ParticlesAnalysisBox from '../components/translation/ParticlesAnalysisBox.jsx';
 import TokenLookupDrawer from '../components/translation/TokenLookupDrawer.jsx';
@@ -27,7 +27,6 @@ const SAMPLE_PARAGRAPHS = [
 ];
 
 export default function TranslatePage() {
-  const navigate = useNavigate();
   const {
     sourceLang,
     targetLang,
@@ -96,21 +95,7 @@ export default function TranslatePage() {
       {/* Page Header */}
       <section className="bg-surface-container-lowest border border-surface-container-high rounded-2xl p-space-lg shadow-sm space-y-space-md">
         <div className="flex flex-wrap items-center justify-between gap-space-sm">
-          <div className="flex items-center bg-surface-container p-1 rounded-lg">
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="px-space-md py-1 rounded text-label-md font-label-md transition-colors text-on-surface-variant hover:text-primary cursor-pointer"
-            >
-              Tra từ vựng
-            </button>
-            <button
-              type="button"
-              className="px-space-md py-1 rounded text-label-md font-label-md transition-colors bg-surface-container-lowest text-primary font-bold shadow-xs"
-            >
-              Dịch câu / Đoạn văn
-            </button>
-          </div>
+          <DictionaryModeTabs activeTab="translate" />
         </div>
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-space-md">

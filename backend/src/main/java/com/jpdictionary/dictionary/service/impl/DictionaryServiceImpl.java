@@ -1,10 +1,12 @@
 package com.jpdictionary.dictionary.service.impl;
 
+import com.jpdictionary.common.exception.BadRequestException;
 import com.jpdictionary.common.exception.ResourceNotFoundException;
 import com.jpdictionary.config.CacheConfig;
 import com.jpdictionary.dictionary.dto.ExampleSentenceDto;
 import com.jpdictionary.dictionary.dto.FuriganaSegmentDto;
 import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
+import com.jpdictionary.dictionary.dto.KanjiPageDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.SynonymDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
@@ -28,6 +30,7 @@ import com.jpdictionary.dictionary.service.search.DictionarySearchBackend;
 import com.jpdictionary.dictionary.service.util.PitchAccentFormatter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +52,8 @@ public class DictionaryServiceImpl implements DictionaryService {
 
     private static final int DEFAULT_SEARCH_LIMIT = 20;
     private static final int DEFAULT_SUGGESTION_LIMIT = 8;
+    private static final int DEFAULT_KANJI_PAGE_SIZE = 24;
+    private static final int MAX_KANJI_PAGE_SIZE = 60;
     private static final Map<String, Byte> JLPT_LEVEL_MAP = Map.of(
             "N5", (byte) 5,
             "N4", (byte) 4,
@@ -170,11 +175,37 @@ public class DictionaryServiceImpl implements DictionaryService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public KanjiPageDto searchKanji(String query, String jlpt, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = size <= 0 ? DEFAULT_KANJI_PAGE_SIZE : Math.min(size, MAX_KANJI_PAGE_SIZE);
+        String cleanQuery = (query != null && !query.trim().isEmpty()) ? query.trim() : null;
+        String cleanJlpt = normalizeKanjiJlptFilter(jlpt);
+
+        Page<KanjiEntry> result = kanjiEntryRepository.searchKanjiEntries(
+                cleanQuery,
+                cleanJlpt,
+                PageRequest.of(safePage, safeSize));
+
+        List<KanjiBreakdownDto> items = result.getContent().stream()
+                .map(this::mapKanjiToDto)
+                .toList();
+
+        return KanjiPageDto.builder()
+                .items(items)
+                .page(result.getNumber())
+                .size(result.getSize())
+                .totalItems(result.getTotalElements())
+                .totalPages(result.getTotalPages())
+                .build();
+    }
+
+    @Override
     @Transactional
     @Cacheable(
             cacheNames = CacheConfig.KANJI_DETAIL,
-            key = "#character.substring(0, 1)",
-            condition = "#character != null && !#character.isEmpty()",
+            key = "#character.trim().substring(0, 1)",
+            condition = "#character != null && !#character.trim().isEmpty()",
             unless = "#result == null || #result.strokeCount == null"
     )
     public KanjiBreakdownDto getKanjiDetail(String character) {
@@ -182,10 +213,13 @@ public class DictionaryServiceImpl implements DictionaryService {
     }
 
     private KanjiBreakdownDto resolveKanjiDetail(String character) {
-        if (character == null || character.isEmpty()) {
-            return null;
+        if (character == null || character.trim().isEmpty()) {
+            throw new BadRequestException("Vui lòng nhập một chữ Hán (Kanji) hợp lệ");
         }
-        String ch = character.substring(0, 1);
+        String ch = character.trim().substring(0, 1);
+        if (!isKanji(ch.charAt(0))) {
+            throw new BadRequestException("Ký tự '" + ch + "' không phải chữ Hán (Kanji)");
+        }
 
         Optional<KanjiEntry> opt = kanjiEntryRepository.findByCharacterText(ch);
         if (opt.isPresent()) {
@@ -238,7 +272,23 @@ public class DictionaryServiceImpl implements DictionaryService {
                 .onReadings(k.getOnReadings() != null ? k.getOnReadings() : "-")
                 .kunReadings(k.getKunReadings() != null ? k.getKunReadings() : "-")
                 .meaning(k.getMeaning())
+                .radicals(k.getRadicals())
                 .build();
+    }
+
+    private String normalizeKanjiJlptFilter(String jlpt) {
+        if (jlpt == null || jlpt.trim().isEmpty() || "all".equalsIgnoreCase(jlpt.trim())) {
+            return null;
+        }
+        String trimmed = jlpt.trim();
+        if ("other".equalsIgnoreCase(trimmed) || "Ngoài JLPT".equalsIgnoreCase(trimmed)) {
+            return "Ngoài JLPT";
+        }
+        String upper = trimmed.toUpperCase(Locale.ROOT);
+        if (JLPT_LEVEL_MAP.containsKey(upper)) {
+            return upper;
+        }
+        return trimmed;
     }
 
     private WordSummaryDto mapToWordSummary(

@@ -1,9 +1,11 @@
+import { Link } from 'react-router-dom';
 import Icon from '../common/Icon.jsx';
 import KanjiCard from './KanjiCard.jsx';
 import AddToFlashcardControl from './AddToFlashcardControl.jsx';
+import { extractUniqueKanji } from '../../utils/kanjiStrokeLoader.js';
 import { speakJapanese } from '../../utils/speech.js';
 
-export default function WordCard({ word, isLoading = false }) {
+export default function WordCard({ word, isLoading = false, searchQuery = '' }) {
 
   const handleSpeak = (text) => {
     speakJapanese(text);
@@ -38,6 +40,7 @@ export default function WordCard({ word, isLoading = false }) {
 
   // 2. Empty / Not Found State
   if (!word) {
+    const queryKanji = extractUniqueKanji(searchQuery);
     return (
       <article className="bg-surface-container-lowest border border-surface-container-high rounded-xl p-space-xl shadow-sm text-center space-y-space-md">
         <div className="w-16 h-16 mx-auto rounded-full bg-surface-container-high flex items-center justify-center text-outline">
@@ -51,6 +54,20 @@ export default function WordCard({ word, isLoading = false }) {
             Vui lòng kiểm tra lại chính tả hoặc thử tìm kiếm bằng chữ Hán, Hiragana, Romaji hoặc nghĩa tiếng Việt.
           </p>
         </div>
+        {queryKanji.length > 0 && (
+          <div className="pt-2 flex flex-wrap justify-center gap-2">
+            {queryKanji.map((ch) => (
+              <Link
+                key={ch}
+                to={`/kanji?char=${encodeURIComponent(ch)}`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary text-label-md font-semibold transition-colors"
+              >
+                <Icon name="draw" className="text-lg" />
+                <span>Tra cứu &amp; lưu chữ Hán 「{ch}」 tại trang Kanji</span>
+              </Link>
+            ))}
+          </div>
+        )}
       </article>
     );
   }

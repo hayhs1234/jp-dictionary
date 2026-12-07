@@ -56,26 +56,29 @@ export default function Header() {
 
   return (
     <header className="w-full bg-surface-container-lowest border-b border-surface-container-high sticky top-0 z-50 shadow-sm">
-      <div className="flex justify-between items-center w-full px-space-lg max-w-7xl mx-auto h-16">
+      <div className="flex justify-between items-center gap-2 w-full px-space-md sm:px-space-lg max-w-7xl mx-auto h-16">
         {/* Brand on Left */}
-        <div className="flex items-center space-x-space-lg">
+        <div className="flex items-center min-w-0 sm:shrink-0">
           <Link
-            className="flex items-center space-x-2 text-headline-md font-headline-md font-bold text-primary tracking-tight"
+            className="flex items-center gap-1.5 sm:gap-2 text-headline-sm sm:text-headline-md font-headline-md font-bold text-primary tracking-tight whitespace-nowrap min-w-0"
             to="/"
           >
-            <Icon name="nature" className="text-primary text-2xl" />
-            <span>Komorebi (木漏れ日)</span>
+            <Icon name="nature" className="text-primary text-xl sm:text-2xl shrink-0" />
+            <span className="truncate sm:overflow-visible">
+              Komorebi <span className="hidden sm:inline">(木漏れ日)</span>
+            </span>
           </Link>
         </div>
 
         {/* Navigation Links */}
-        <nav className="hidden md:flex items-center space-x-space-lg">
+        <nav className="hidden xl:flex items-center gap-2 2xl:gap-4 whitespace-nowrap">
           <Link
             className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname === '/' ||
                 location.pathname === '/search' ||
-                location.pathname.startsWith('/translate')
-                ? 'text-primary font-bold border-b-2 border-primary pb-1'
-                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
+                location.pathname.startsWith('/translate') ||
+                location.pathname.startsWith('/kanji')
+                ? 'text-primary font-bold border-b-2 border-primary pb-1 px-1.5'
+                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-1.5 py-1 rounded-lg'
               }`}
             to="/"
           >
@@ -83,23 +86,23 @@ export default function Header() {
           </Link>
           <Link
             className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname.startsWith('/kana')
-                ? 'text-primary font-bold border-b-2 border-primary pb-1'
-                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
+                ? 'text-primary font-bold border-b-2 border-primary pb-1 px-1.5'
+                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-1.5 py-1 rounded-lg'
               }`}
             to="/kana"
           >
             Bảng chữ cái
           </Link>
           <a
-            className="text-on-surface-variant font-medium text-label-md font-label-md hover:text-primary hover:bg-surface-container-low transition-colors duration-150 px-2 py-1 rounded-lg"
+            className="text-on-surface-variant font-medium text-label-md font-label-md hover:text-primary hover:bg-surface-container-low transition-colors duration-150 px-1.5 py-1 rounded-lg"
             href="#"
           >
             Video bài giảng
           </a>
           <Link
             className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname === '/decks'
-                ? 'text-primary font-bold border-b-2 border-primary pb-1'
-                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
+                ? 'text-primary font-bold border-b-2 border-primary pb-1 px-1.5'
+                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-1.5 py-1 rounded-lg'
               }`}
             to="/decks"
           >
@@ -107,8 +110,8 @@ export default function Header() {
           </Link>
           <Link
             className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname.startsWith('/community-decks')
-                ? 'text-primary font-bold border-b-2 border-primary pb-1'
-                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
+                ? 'text-primary font-bold border-b-2 border-primary pb-1 px-1.5'
+                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-1.5 py-1 rounded-lg'
               }`}
             to="/community-decks"
           >
@@ -116,8 +119,8 @@ export default function Header() {
           </Link>
           <Link
             className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname.startsWith('/jlpt-roadmap')
-                ? 'text-primary font-bold border-b-2 border-primary pb-1'
-                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-2 py-1 rounded-lg'
+                ? 'text-primary font-bold border-b-2 border-primary pb-1 px-1.5'
+                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-1.5 py-1 rounded-lg'
               }`}
             to="/jlpt-roadmap"
           >
@@ -126,7 +129,7 @@ export default function Header() {
         </nav>
 
         {/* Trailing Status & Auth Action */}
-        <div className="flex items-center space-x-space-md">
+        <div className="flex items-center gap-1 sm:gap-2 2xl:gap-space-md shrink-0">
           {isAuthenticated && (
             <>
               <div className="hidden sm:flex items-center bg-surface-container-low px-space-sm py-1 rounded-full text-label-sm font-label-sm text-on-surface font-semibold border border-surface-container-high">
@@ -141,28 +144,28 @@ export default function Header() {
           {/* Icon actions */}
           <button
             type="button"
-            className="p-1.5 text-on-surface-variant hover:text-primary hover:bg-surface-container-low rounded-lg transition-colors"
+            className="p-1 sm:p-1.5 text-on-surface-variant hover:text-primary hover:bg-surface-container-low rounded-lg transition-colors"
             title="Thông báo"
           >
-            <Icon name="notifications" className="text-xl" />
+            <Icon name="notifications" className="text-lg sm:text-xl" />
           </button>
           <button
             type="button"
-            className="p-1.5 text-on-surface-variant hover:text-primary hover:bg-surface-container-low rounded-lg transition-colors"
+            className="p-1 sm:p-1.5 text-on-surface-variant hover:text-primary hover:bg-surface-container-low rounded-lg transition-colors"
             title="Chuyển ngôn ngữ"
           >
-            <Icon name="translate" className="text-xl" />
+            <Icon name="translate" className="text-lg sm:text-xl" />
           </button>
 
           {/* Auth Slot: Login button when signed out, circular button + dropdown when signed in */}
           {isLoading ? (
             <div className="w-24 h-9 rounded-lg bg-surface-container animate-pulse ml-1" />
           ) : !isAuthenticated ? (
-            <div className="flex items-center space-x-2 ml-1">
+            <div className="flex items-center gap-2 ml-0.5 sm:ml-1">
               <Link
                 to="/register"
                 state={{ from: location }}
-                className="hidden sm:inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg border border-outline-variant text-primary hover:bg-primary-fixed/40 text-label-md font-label-md font-semibold transition-colors"
+                className="hidden sm:inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-outline-variant text-primary hover:bg-primary-fixed/40 text-label-md font-label-md font-semibold transition-colors whitespace-nowrap"
               >
                 <Icon name="person_add" className="text-lg" />
                 <span>Đăng ký</span>
@@ -170,9 +173,9 @@ export default function Header() {
               <Link
                 to="/login"
                 state={{ from: location }}
-                className="bg-primary hover:bg-primary-container text-on-primary px-3.5 py-1.5 rounded-lg text-label-md font-label-md font-semibold flex items-center space-x-1.5 shadow-sm transition-colors"
+                className="bg-primary hover:bg-primary-container text-on-primary px-2.5 sm:px-3 py-1.5 rounded-lg text-label-md font-label-md font-semibold flex items-center gap-1 sm:gap-1.5 shadow-sm transition-colors whitespace-nowrap"
               >
-                <Icon name="login" className="text-lg" />
+                <Icon name="login" className="text-base sm:text-lg shrink-0" />
                 <span>Đăng nhập</span>
               </Link>
             </div>
@@ -305,12 +308,13 @@ export default function Header() {
         </div>
       </div>
 
-      {/* Mobile Navigation Links */}
-      <nav className="md:hidden flex items-center gap-2 px-space-lg pb-2.5 overflow-x-auto border-t border-surface-container-high/60 pt-2">
+      {/* Mobile & Tablet Navigation Links */}
+      <nav className="xl:hidden flex flex-wrap items-center gap-1.5 px-space-md sm:px-space-lg pb-2.5 border-t border-surface-container-high/60 pt-2">
         <Link
           className={`shrink-0 px-3 py-1 rounded-full text-label-sm font-semibold transition-colors ${location.pathname === '/' ||
               location.pathname === '/search' ||
-              location.pathname.startsWith('/translate')
+              location.pathname.startsWith('/translate') ||
+              location.pathname.startsWith('/kanji')
               ? 'bg-primary text-on-primary'
               : 'bg-surface-container-low text-on-surface-variant'
             }`}

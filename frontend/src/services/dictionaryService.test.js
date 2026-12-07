@@ -1,5 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import axiosClient from './api/axiosClient.js';
 import dictionaryService from './dictionaryService.js';
 
 describe('Frontend dictionaryService unit tests', () => {
@@ -82,6 +83,46 @@ describe('Frontend dictionaryService unit tests', () => {
     const others = await dictionaryService.search({ q: '', type: 'other' });
     assert.ok(Array.isArray(others));
     assert.equal(others.length, 0);
+  });
+
+  test('searchKanji and getKanji call expected endpoints and unwrap ApiResponse data', async () => {
+    const originalGet = axiosClient.get;
+    try {
+      axiosClient.get = async (url, config) => {
+        if (url === '/dictionary/kanji') {
+          assert.deepEqual(config, {
+            params: { q: '苺', jlpt: 'other', page: 0, size: 24 },
+          });
+          return {
+            data: {
+              items: [{ character: '苺', strokeCount: 8 }],
+              page: 0,
+              size: 24,
+              totalItems: 1,
+              totalPages: 1,
+            },
+          };
+        }
+        assert.equal(url, `/dictionary/kanji/${encodeURIComponent('苺')}`);
+        return {
+          data: {
+            character: '苺',
+            strokeCount: 8,
+            jlptLevel: 'Cấp độ Ngoài JLPT',
+          },
+        };
+      };
+
+      const page = await dictionaryService.searchKanji({ q: ' 苺 ', jlpt: 'other' });
+      assert.equal(page.items.length, 1);
+      assert.equal(page.items[0].character, '苺');
+
+      const detail = await dictionaryService.getKanji(' 苺 ');
+      assert.equal(detail.character, '苺');
+      assert.equal(detail.strokeCount, 8);
+    } finally {
+      axiosClient.get = originalGet;
+    }
   });
 });
 

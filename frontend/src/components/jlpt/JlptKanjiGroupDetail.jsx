@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import Icon from '../common/Icon.jsx';
 import { speakJapanese } from '../../utils/speech.js';
 import JlptTopicHeaderCard from './JlptTopicHeaderCard.jsx';
@@ -112,7 +113,15 @@ export default function JlptKanjiGroupDetail({
                   )}
                 </div>
 
-                <div className="pt-2 border-t border-surface-container-high flex items-center justify-end">
+                <div className="pt-2 border-t border-surface-container-high flex items-center justify-between gap-2">
+                  <Link
+                    to={`/kanji?char=${encodeURIComponent(item.character)}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:border-primary hover:text-primary text-on-surface-variant text-label-md font-semibold transition-colors"
+                  >
+                    <Icon name="draw" className="text-base" />
+                    <span>Luyện viết</span>
+                  </Link>
+
                   <button
                     type="button"
                     disabled={isPending}

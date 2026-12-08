@@ -22,6 +22,7 @@ import com.jpdictionary.dictionary.service.DictionarySearchIndexService;
 import com.jpdictionary.dictionary.service.DictionaryService;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
+import com.jpdictionary.flashcard.repository.ReviewLogRepository;
 import com.jpdictionary.jlpt.repository.JlptGrammarPointRepository;
 import com.jpdictionary.jlpt.repository.JlptQuizQuestionRepository;
 import com.jpdictionary.jlpt.repository.JlptTopicKanjiItemRepository;
@@ -95,6 +96,9 @@ class DictionaryCachingIntegrationTest {
 
         @MockitoBean
         private FlashcardRepository flashcardRepository;
+
+        @MockitoBean
+        private ReviewLogRepository reviewLogRepository;
 
         @MockitoBean
         private JlptTopicRepository jlptTopicRepository;

@@ -92,6 +92,33 @@ export const flashcardService = {
     const res = await axiosClient.post(`/public-decks/${deckId}/clone`, payload);
     return unwrapData(res);
   },
+
+  async getReviewOverview() {
+    const res = await axiosClient.get('/decks/review-overview');
+    return unwrapData(res);
+  },
+
+  async getReviewSession(
+    deckId,
+    { includeNew = true, dueLimit = 50, newLimit = 20 } = {}
+  ) {
+    const res = await axiosClient.get(`/decks/${deckId}/review-session`, {
+      params: { includeNew, dueLimit, newLimit },
+    });
+    return unwrapData(res);
+  },
+
+  async submitFlashcardReview(deckId, flashcardId, { rating, responseTimeMs = null }) {
+    const payload = { rating };
+    if (responseTimeMs !== null && responseTimeMs !== undefined) {
+      payload.responseTimeMs = Math.max(0, Math.round(responseTimeMs));
+    }
+    const res = await axiosClient.post(
+      `/decks/${deckId}/flashcards/${flashcardId}/review`,
+      payload
+    );
+    return unwrapData(res);
+  },
 };
 
 export default flashcardService;

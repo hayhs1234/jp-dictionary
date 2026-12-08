@@ -39,6 +39,19 @@ final class FlashcardDtoMapper {
         return counts;
     }
 
+    static Map<Long, DeckSrsCounts> toDeckSrsCountMap(List<FlashcardRepository.DeckSrsCountProjection> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, DeckSrsCounts> counts = new HashMap<>();
+        for (FlashcardRepository.DeckSrsCountProjection row : rows) {
+            long dueCount = row.getDueCount() != null ? row.getDueCount() : 0L;
+            long newCount = row.getNewCount() != null ? row.getNewCount() : 0L;
+            counts.put(row.getDeckId(), new DeckSrsCounts(dueCount, newCount));
+        }
+        return counts;
+    }
+
     static Map<Long, DictionarySearchIndex> loadSearchIndexMap(
             DictionarySearchIndexRepository searchIndexRepository,
             List<Flashcard> flashcards
@@ -66,6 +79,17 @@ final class FlashcardDtoMapper {
             boolean containsWord,
             boolean containsKanji
     ) {
+        return toDeckSummaryDto(deck, cardCount, 0L, 0L, containsWord, containsKanji);
+    }
+
+    static DeckSummaryDto toDeckSummaryDto(
+            Deck deck,
+            long cardCount,
+            long dueCount,
+            long newCount,
+            boolean containsWord,
+            boolean containsKanji
+    ) {
         Deck sourceDeck = deck.getSourceDeck();
         User sourceAuthor = sourceDeck != null ? sourceDeck.getUser() : null;
 
@@ -74,6 +98,8 @@ final class FlashcardDtoMapper {
                 .name(deck.getName())
                 .description(deck.getDescription())
                 .cardCount(cardCount)
+                .dueCount(dueCount)
+                .newCount(newCount)
                 .containsWord(containsWord)
                 .containsKanji(containsKanji)
                 .isPublic(deck.isPublic())
@@ -307,6 +333,9 @@ final class FlashcardDtoMapper {
 
     private static String safeText(String value) {
         return value == null ? "" : value;
+    }
+
+    record DeckSrsCounts(long dueCount, long newCount) {
     }
 
     private record WordPreview(

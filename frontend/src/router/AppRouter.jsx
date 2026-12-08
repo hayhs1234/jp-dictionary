@@ -9,6 +9,7 @@ import LoginPage from '../pages/LoginPage.jsx';
 import RegisterPage from '../pages/RegisterPage.jsx';
 import ProfilePage from '../pages/ProfilePage.jsx';
 import DecksPage from '../pages/DecksPage.jsx';
+import FlashcardStudyPage from '../pages/FlashcardStudyPage.jsx';
 import PublicDecksPage from '../pages/PublicDecksPage.jsx';
 import PublicDeckDetailPage from '../pages/PublicDeckDetailPage.jsx';
 import AdminUsersPage from '../pages/AdminUsersPage.jsx';
@@ -45,6 +46,14 @@ export default function AppRouter() {
           element={
             <ProtectedRoute>
               <DecksPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="decks/:deckId/study"
+          element={
+            <ProtectedRoute>
+              <FlashcardStudyPage />
             </ProtectedRoute>
           }
         />

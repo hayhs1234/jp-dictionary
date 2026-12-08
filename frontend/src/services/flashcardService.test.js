@@ -165,4 +165,54 @@ describe('flashcardService unit tests', () => {
     assert.equal(cloned.id, 44);
     assert.deepEqual(postCalls[0], { url: '/public-decks/10/clone', body: undefined });
   });
+
+  test('getReviewOverview, getReviewSession, and submitFlashcardReview call SRS endpoints', async () => {
+    const getCalls = [];
+    const postCalls = [];
+
+    axiosClient.get = async (url, config) => {
+      getCalls.push({ url, config });
+      if (url === '/decks/review-overview') {
+        return { success: true, data: { totalCards: 20, dueCount: 5, newCount: 3, reviewedTodayCount: 2 } };
+      }
+      return {
+        success: true,
+        data: {
+          deckId: 10,
+          deckName: 'Từ vựng N2',
+          cards: [{ flashcard: { id: 100, kanji: '桜' }, intervalPreviews: { GOOD: '1 ngày' } }],
+        },
+      };
+    };
+
+    axiosClient.post = async (url, body) => {
+      postCalls.push({ url, body });
+      return { success: true, data: { rating: body.rating, nextIntervalDays: 1 } };
+    };
+
+    const overview = await flashcardService.getReviewOverview();
+    assert.equal(overview.dueCount, 5);
+    assert.deepEqual(getCalls[0], { url: '/decks/review-overview', config: undefined });
+
+    const session = await flashcardService.getReviewSession(10, {
+      includeNew: false,
+      dueLimit: 30,
+      newLimit: 0,
+    });
+    assert.equal(session.deckName, 'Từ vựng N2');
+    assert.deepEqual(getCalls[1], {
+      url: '/decks/10/review-session',
+      config: { params: { includeNew: false, dueLimit: 30, newLimit: 0 } },
+    });
+
+    const result = await flashcardService.submitFlashcardReview(10, 100, {
+      rating: 'GOOD',
+      responseTimeMs: 1234.6,
+    });
+    assert.equal(result.nextIntervalDays, 1);
+    assert.deepEqual(postCalls[0], {
+      url: '/decks/10/flashcards/100/review',
+      body: { rating: 'GOOD', responseTimeMs: 1235 },
+    });
+  });
 });

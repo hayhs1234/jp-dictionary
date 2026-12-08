@@ -20,6 +20,7 @@ import com.jpdictionary.flashcard.entity.Flashcard;
 import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
+import com.jpdictionary.flashcard.repository.ReviewLogRepository;
 import com.jpdictionary.jlpt.repository.JlptGrammarPointRepository;
 import com.jpdictionary.jlpt.repository.JlptQuizQuestionRepository;
 import com.jpdictionary.jlpt.repository.JlptTopicKanjiItemRepository;
@@ -104,6 +105,9 @@ class PublicDeckSecurityIntegrationTest {
 
     @MockitoBean
     private FlashcardRepository flashcardRepository;
+
+    @MockitoBean
+    private ReviewLogRepository reviewLogRepository;
 
     @MockitoBean
     private JlptTopicRepository jlptTopicRepository;

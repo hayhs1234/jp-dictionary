@@ -20,6 +20,7 @@ import com.jpdictionary.dictionary.service.DictionaryService;
 import com.jpdictionary.flashcard.entity.Deck;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
+import com.jpdictionary.flashcard.repository.ReviewLogRepository;
 import com.jpdictionary.jlpt.entity.JlptTopic;
 import com.jpdictionary.jlpt.entity.JlptTopicKanjiItem;
 import com.jpdictionary.jlpt.entity.JlptTopicVocabItem;
@@ -104,6 +105,9 @@ class JlptRoadmapSecurityIntegrationTest {
 
     @MockitoBean
     private FlashcardRepository flashcardRepository;
+
+    @MockitoBean
+    private ReviewLogRepository reviewLogRepository;
 
     @MockitoBean
     private JlptTopicRepository jlptTopicRepository;

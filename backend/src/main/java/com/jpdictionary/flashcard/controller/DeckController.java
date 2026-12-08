@@ -6,8 +6,13 @@ import com.jpdictionary.flashcard.dto.AddKanjiFlashcardRequest;
 import com.jpdictionary.flashcard.dto.CreateDeckRequest;
 import com.jpdictionary.flashcard.dto.DeckSummaryDto;
 import com.jpdictionary.flashcard.dto.FlashcardDto;
+import com.jpdictionary.flashcard.dto.ReviewCardRequest;
+import com.jpdictionary.flashcard.dto.ReviewOverviewDto;
+import com.jpdictionary.flashcard.dto.ReviewResultDto;
+import com.jpdictionary.flashcard.dto.ReviewSessionDto;
 import com.jpdictionary.flashcard.dto.UpdateDeckVisibilityRequest;
 import com.jpdictionary.flashcard.service.DeckService;
+import com.jpdictionary.flashcard.service.FlashcardReviewService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -33,6 +38,7 @@ import java.util.List;
 public class DeckController {
 
     private final DeckService deckService;
+    private final FlashcardReviewService flashcardReviewService;
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<DeckSummaryDto>>> getMyDecks(
@@ -119,6 +125,46 @@ public class DeckController {
         FlashcardDto saved = deckService.addKanjiToDeck(authentication.getName(), deckId, request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Đã lưu chữ Hán vào bộ thẻ", saved));
+    }
+
+    @GetMapping("/review-overview")
+    public ResponseEntity<ApiResponse<ReviewOverviewDto>> getReviewOverview(Authentication authentication) {
+        ReviewOverviewDto overview = flashcardReviewService.getReviewOverview(authentication.getName());
+        return ResponseEntity.ok(ApiResponse.success(overview));
+    }
+
+    @GetMapping("/{deckId}/review-session")
+    public ResponseEntity<ApiResponse<ReviewSessionDto>> getReviewSession(
+            Authentication authentication,
+            @PathVariable("deckId") Long deckId,
+            @RequestParam(name = "includeNew", defaultValue = "true") boolean includeNew,
+            @RequestParam(name = "dueLimit", defaultValue = "50") int dueLimit,
+            @RequestParam(name = "newLimit", defaultValue = "20") int newLimit
+    ) {
+        ReviewSessionDto session = flashcardReviewService.getReviewSession(
+                authentication.getName(),
+                deckId,
+                includeNew,
+                dueLimit,
+                newLimit
+        );
+        return ResponseEntity.ok(ApiResponse.success(session));
+    }
+
+    @PostMapping("/{deckId}/flashcards/{flashcardId}/review")
+    public ResponseEntity<ApiResponse<ReviewResultDto>> submitFlashcardReview(
+            Authentication authentication,
+            @PathVariable("deckId") Long deckId,
+            @PathVariable("flashcardId") Long flashcardId,
+            @Valid @RequestBody ReviewCardRequest request
+    ) {
+        ReviewResultDto result = flashcardReviewService.submitReview(
+                authentication.getName(),
+                deckId,
+                flashcardId,
+                request
+        );
+        return ResponseEntity.ok(ApiResponse.success("Đã ghi nhận kết quả ôn tập", result));
     }
 
     @DeleteMapping("/{deckId}/flashcards/kanji/{kanjiEntryId}")

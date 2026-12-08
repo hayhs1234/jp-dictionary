@@ -18,6 +18,8 @@ public class DeckSummaryDto {
     private String name;
     private String description;
     private long cardCount;
+    private long dueCount;
+    private long newCount;
     private boolean containsWord;
     private boolean containsKanji;
 

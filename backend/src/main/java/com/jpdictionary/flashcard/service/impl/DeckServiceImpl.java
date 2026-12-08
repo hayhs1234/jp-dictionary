@@ -28,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -65,16 +66,28 @@ public class DeckServiceImpl implements DeckService {
         Map<Long, Long> cardCountMap = FlashcardDtoMapper.toCardCountMap(
                 flashcardRepository.countCardsByUserId(user.getId())
         );
+        LocalDateTime now = LocalDateTime.now();
+        Map<Long, FlashcardDtoMapper.DeckSrsCounts> srsCountMap = FlashcardDtoMapper.toDeckSrsCountMap(
+                flashcardRepository.countSrsStatsByUserId(user.getId(), now)
+        );
         Set<Long> deckIdsWithEntry = loadMatchingDeckIds(user.getId(), entryId);
         Set<Long> deckIdsWithKanji = loadMatchingKanjiDeckIds(user.getId(), kanjiEntryId);
 
         return decks.stream()
-                .map(deck -> FlashcardDtoMapper.toDeckSummaryDto(
-                        deck,
-                        cardCountMap.getOrDefault(deck.getId(), 0L),
-                        deckIdsWithEntry.contains(deck.getId()),
-                        deckIdsWithKanji.contains(deck.getId())
-                ))
+                .map(deck -> {
+                    FlashcardDtoMapper.DeckSrsCounts srsCounts = srsCountMap.getOrDefault(
+                            deck.getId(),
+                            new FlashcardDtoMapper.DeckSrsCounts(0L, 0L)
+                    );
+                    return FlashcardDtoMapper.toDeckSummaryDto(
+                            deck,
+                            cardCountMap.getOrDefault(deck.getId(), 0L),
+                            srsCounts.dueCount(),
+                            srsCounts.newCount(),
+                            deckIdsWithEntry.contains(deck.getId()),
+                            deckIdsWithKanji.contains(deck.getId())
+                    );
+                })
                 .toList();
     }
 
@@ -117,7 +130,10 @@ public class DeckServiceImpl implements DeckService {
 
         deck.setPublic(isPublic);
         Deck saved = deckRepository.save(deck);
-        return FlashcardDtoMapper.toDeckSummaryDto(saved, cardCount, false, false);
+        LocalDateTime now = LocalDateTime.now();
+        long dueCount = flashcardRepository.countDueCardsByDeckId(saved.getId(), now);
+        long newCount = flashcardRepository.countNewCardsByDeckId(saved.getId());
+        return FlashcardDtoMapper.toDeckSummaryDto(saved, cardCount, dueCount, newCount, false, false);
     }
 
     @Override

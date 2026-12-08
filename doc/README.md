@@ -30,5 +30,6 @@ Thư mục này dùng để lưu các file `.md` ghi lại trạng thái của t
 ```
 
 ## Danh sách file theo dõi hiện có
-* [jlpt-roadmap.md](./jlpt-roadmap.md) — Lộ trình JLPT (đã xong Phase 1: N5, còn lại N4–N1).
+* [jlpt-roadmap.md](./jlpt-roadmap.md) — Lộ trình JLPT (đã hoàn thành cả 5 mốc N5–N1).
+* [srs-review.md](./srs-review.md) — Hệ thống ôn tập Flashcard SRS (SM-2 + giao diện lật thẻ kiểu Quizlet).
 

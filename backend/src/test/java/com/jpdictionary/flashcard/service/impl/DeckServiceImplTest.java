@@ -32,6 +32,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -134,6 +135,8 @@ class DeckServiceImplTest {
                 .thenReturn(List.of(ownerDeck, secondDeck));
         when(flashcardRepository.countCardsByUserId(1L))
                 .thenReturn(List.of(projection(10L, 4L), projection(11L, 0L)));
+        when(flashcardRepository.countSrsStatsByUserId(any(Long.class), any(LocalDateTime.class)))
+                .thenReturn(List.of(srsProjection(10L, 2L, 1L), srsProjection(11L, 0L, 0L)));
         when(flashcardRepository.findDeckIdsContainingEntry(1L, 28L))
                 .thenReturn(List.of(10L));
 
@@ -141,8 +144,11 @@ class DeckServiceImplTest {
 
         assertEquals(2, decks.size());
         assertEquals(4L, decks.get(0).getCardCount());
+        assertEquals(2L, decks.get(0).getDueCount());
+        assertEquals(1L, decks.get(0).getNewCount());
         assertTrue(decks.get(0).isContainsWord());
         assertEquals(0L, decks.get(1).getCardCount());
+        assertEquals(0L, decks.get(1).getDueCount());
         assertFalse(decks.get(1).isContainsWord());
     }
 
@@ -411,6 +417,29 @@ class DeckServiceImplTest {
             @Override
             public long getCardCount() {
                 return count;
+            }
+        };
+    }
+
+    private FlashcardRepository.DeckSrsCountProjection srsProjection(
+            Long deckId,
+            long dueCount,
+            long newCount
+    ) {
+        return new FlashcardRepository.DeckSrsCountProjection() {
+            @Override
+            public Long getDeckId() {
+                return deckId;
+            }
+
+            @Override
+            public Long getDueCount() {
+                return dueCount;
+            }
+
+            @Override
+            public Long getNewCount() {
+                return newCount;
             }
         };
     }

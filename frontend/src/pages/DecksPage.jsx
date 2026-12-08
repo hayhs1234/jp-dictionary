@@ -36,6 +36,7 @@ export default function DecksPage() {
   const [cardTypeFilter, setCardTypeFilter] = useState('all');
   const [togglingVisibility, setTogglingVisibility] = useState(false);
   const [visibilityError, setVisibilityError] = useState('');
+  const [reviewOverview, setReviewOverview] = useState(null);
 
   const selectedDeck = decks.find((deck) => deck.id === selectedDeckId) || null;
   const cardCounts = useMemo(() => countFlashcardsByType(cards), [cards]);
@@ -65,9 +66,13 @@ export default function DecksPage() {
     setLoadingDecks(true);
     setDecksError('');
     try {
-      const list = await flashcardService.getMyDecks();
+      const [list, overview] = await Promise.all([
+        flashcardService.getMyDecks(),
+        flashcardService.getReviewOverview().catch(() => null),
+      ]);
       const safeList = Array.isArray(list) ? list : [];
       setDecks(safeList);
+      setReviewOverview(overview);
       setSelectedDeckId((prev) => {
         if (requestedDeckId && safeList.some((item) => item.id === requestedDeckId)) {
           return requestedDeckId;
@@ -216,6 +221,16 @@ export default function DecksPage() {
             <p className="text-body-sm text-on-surface-variant">
               Quản lý các bộ thẻ từ vựng và Hán tự tiếng Nhật bạn đã tạo và lưu từ từ điển.
             </p>
+            {reviewOverview && reviewOverview.totalCards > 0 && (
+              <div className="flex flex-wrap items-center gap-2 pt-1 text-label-sm">
+                <span className="px-2.5 py-0.5 rounded-full bg-primary-fixed text-primary font-bold">
+                  Cần ôn SRS: {(reviewOverview.dueCount || 0) + (reviewOverview.newCount || 0)} thẻ
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-semibold">
+                  Đã ôn hôm nay: {reviewOverview.reviewedTodayCount || 0} lượt
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -410,6 +425,11 @@ export default function DecksPage() {
                           <span className="font-semibold text-primary">
                             {formatCardCountLabel(deck.cardCount)}
                           </span>
+                          {(deck.dueCount || 0) + (deck.newCount || 0) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-primary-fixed/70 text-primary text-[11px] font-bold">
+                              Cần ôn {(deck.dueCount || 0) + (deck.newCount || 0)}
+                            </span>
+                          )}
                           {deck.cloneCount > 0 && (
                             <span className="text-outline">• {deck.cloneCount} sao lưu</span>
                           )}
@@ -507,6 +527,30 @@ export default function DecksPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {(selectedDeck.cardCount || cards.length) > 0 && (
+                    <>
+                      <Link
+                        to={`/decks/${selectedDeck.id}/study`}
+                        className="px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary text-label-sm font-bold flex items-center space-x-1.5 shadow-xs transition-colors"
+                      >
+                        <Icon name="school" className="text-base" />
+                        <span>
+                          Ôn tập SRS
+                          {(selectedDeck.dueCount || 0) + (selectedDeck.newCount || 0) > 0
+                            ? ` (${(selectedDeck.dueCount || 0) + (selectedDeck.newCount || 0)})`
+                            : ''}
+                        </span>
+                      </Link>
+                      <Link
+                        to={`/decks/${selectedDeck.id}/study?mode=cram`}
+                        className="px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:border-primary text-label-sm font-semibold text-on-surface hover:text-primary flex items-center space-x-1 transition-colors"
+                      >
+                        <Icon name="style" className="text-base text-primary" />
+                        <span>Học tự do</span>
+                      </Link>
+                    </>
+                  )}
+
                   {selectedDeck.isPublic && (
                     <Link
                       to={`/community-decks/${selectedDeck.id}`}

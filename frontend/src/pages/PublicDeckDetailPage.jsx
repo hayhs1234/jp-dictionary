@@ -5,16 +5,8 @@ import Icon from '../components/common/Icon.jsx';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { extractApiError } from '../services/authService.js';
 import flashcardService from '../services/flashcardService.js';
-
-function speakJapanese(text) {
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window && text) {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'ja-JP';
-    utterance.rate = 0.85;
-    window.speechSynthesis.speak(utterance);
-  }
-}
+import { formatCardCountLabel, isKanjiCard } from '../utils/flashcardCardHelpers.js';
+import { speakJapanese } from '../utils/speech.js';
 
 export default function PublicDeckDetailPage() {
   const { deckId } = useParams();
@@ -161,7 +153,9 @@ export default function PublicDeckDetailPage() {
           )}
 
           <div className="flex flex-wrap items-center gap-4 text-label-sm text-outline pt-1">
-            <span className="font-bold text-primary">{deck.cardCount || flashcards.length} thẻ từ vựng</span>
+            <span className="font-bold text-primary">
+              {formatCardCountLabel(deck.cardCount || flashcards.length)}
+            </span>
             <span>•</span>
             <span>{deck.cloneCount || 0} lượt sao lưu</span>
           </div>
@@ -221,12 +215,81 @@ export default function PublicDeckDetailPage() {
       {/* Flashcards Preview */}
       <section className="bg-surface-container-lowest border border-surface-container-high rounded-xl p-space-lg shadow-sm space-y-space-md">
         <h2 className="text-title-md font-bold text-on-surface">
-          Danh sách từ vựng trong bộ thẻ ({flashcards.length})
+          Danh sách thẻ trong bộ thẻ ({flashcards.length})
         </h2>
 
         <div className="space-y-3">
           {flashcards.map((card) => {
+            const kanjiMode = isKanjiCard(card);
             const displayTerm = card.kanji || card.hiragana;
+
+            if (kanjiMode) {
+              return (
+                <article
+                  key={card.id}
+                  className="p-space-md rounded-xl border border-surface-container-high bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className="w-14 h-14 rounded-xl bg-surface-container-lowest border border-outline-variant kanji-grid-bg flex items-center justify-center shrink-0">
+                      <span className="font-kanji-headline text-3xl font-bold text-primary">
+                        {displayTerm}
+                      </span>
+                    </div>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed-variant text-[11px] font-bold">
+                          Hán tự
+                        </span>
+                        {card.hanViet && (
+                          <span className="text-title-sm font-bold text-on-surface">
+                            {card.hanViet}
+                          </span>
+                        )}
+                        {card.jlptLevel && card.jlptLevel !== 'N/A' && (
+                          <span className="px-2 py-0.5 rounded bg-surface-container-highest text-on-surface text-xs font-bold">
+                            {card.jlptLevel}
+                          </span>
+                        )}
+                        {card.strokeCount > 0 && (
+                          <span className="text-label-sm text-outline font-medium">
+                            {card.strokeCount} nét
+                          </span>
+                        )}
+                        {card.radicals && (
+                          <span className="text-label-sm text-outline">• Bộ {card.radicals}</span>
+                        )}
+                      </div>
+                      {(card.onReadings || card.kunReadings) && (
+                        <p className="text-body-sm text-on-surface-variant">
+                          On: {card.onReadings || '-'} • Kun: {card.kunReadings || '-'}
+                        </p>
+                      )}
+                      <p className="text-body-md text-on-surface font-medium">
+                        {card.primaryMeaning || 'Chưa có giải nghĩa'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center space-x-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => speakJapanese(displayTerm)}
+                      title="Nghe phát âm"
+                      className="p-2 rounded-lg border border-surface-container-high bg-surface-container-lowest text-secondary hover:text-primary transition-colors cursor-pointer"
+                    >
+                      <Icon name="volume_up" className="text-lg" />
+                    </button>
+                    <Link
+                      to={`/kanji?char=${encodeURIComponent(displayTerm)}`}
+                      className="px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-lowest text-label-sm font-semibold text-on-surface hover:text-primary transition-colors"
+                    >
+                      Xem Hán tự
+                    </Link>
+                  </div>
+                </article>
+              );
+            }
+
             return (
               <article
                 key={card.id}
@@ -234,6 +297,9 @@ export default function PublicDeckDetailPage() {
               >
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="px-2 py-0.5 rounded bg-primary-fixed text-primary text-[11px] font-bold">
+                      Từ vựng
+                    </span>
                     <span className="font-kanji-headline text-2xl font-bold text-on-surface">
                       {displayTerm}
                     </span>

@@ -15,6 +15,7 @@ import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.entity.SenseGloss;
 import com.jpdictionary.flashcard.entity.Deck;
 import com.jpdictionary.flashcard.entity.Flashcard;
+import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import com.jpdictionary.jlpt.dto.JlptItemProgressDto;
@@ -428,13 +429,13 @@ class JlptRoadmapServiceImplTest {
     }
 
     @Test
-    void saveTopicToFlashcardDeckShouldRejectNonVocabTopicAndUnownedTargetDeck() {
+    void saveTopicToFlashcardDeckShouldRejectGrammarTopicAndUnownedTargetDeck() {
         when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("user@komorebi.jp", "user@komorebi.jp"))
                 .thenReturn(Optional.of(learner));
-        when(topicRepository.findByIdAndPublishedTrue(11L)).thenReturn(Optional.of(kanjiTopic));
+        when(topicRepository.findByIdAndPublishedTrue(21L)).thenReturn(Optional.of(grammarTopic));
 
         assertThrows(BadRequestException.class, () ->
-                jlptRoadmapService.saveTopicToFlashcardDeck("user@komorebi.jp", 11L, null));
+                jlptRoadmapService.saveTopicToFlashcardDeck("user@komorebi.jp", 21L, null));
 
         User someoneElse = User.builder().id(99L).username("other").build();
         Deck otherDeck = Deck.builder().id(50L).user(someoneElse).name("Other Deck").build();
@@ -450,6 +451,50 @@ class JlptRoadmapServiceImplTest {
                         1L,
                         SaveTopicToFlashcardRequest.builder().targetDeckId(50L).build()
                 ));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void saveKanjiTopicToFlashcardDeckShouldCreateOrAppendAndSkipDuplicates() {
+        KanjiEntry kanjiMoon = KanjiEntry.builder()
+                .id(3L)
+                .characterText("月")
+                .strokeCount(4)
+                .jlptLevel("N5")
+                .hanViet("NGUYỆT")
+                .meaning("Mặt trăng")
+                .build();
+        when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("user@komorebi.jp", "user@komorebi.jp"))
+                .thenReturn(Optional.of(learner));
+        when(topicRepository.findByIdAndPublishedTrue(11L)).thenReturn(Optional.of(kanjiTopic));
+        when(kanjiItemRepository.findAllWithKanjiByTopicId(11L)).thenReturn(List.of(
+                JlptTopicKanjiItem.builder().id(201L).topic(kanjiTopic).kanjiEntry(kanjiSun).build(),
+                JlptTopicKanjiItem.builder().id(202L).topic(kanjiTopic).kanjiEntry(kanjiMoon).build()
+        ));
+
+        Deck ownedDeck = Deck.builder().id(44L).user(learner).name("My Kanji Deck").build();
+        when(deckRepository.findById(44L)).thenReturn(Optional.of(ownedDeck));
+        when(flashcardRepository.findAllByDeckIdOrderByCreatedAtDescIdDesc(44L)).thenReturn(List.of(
+                Flashcard.builder().id(9L).deck(ownedDeck).cardType(FlashcardType.KANJI)
+                        .kanjiEntry(kanjiSun).build()
+        ));
+
+        SaveTopicToFlashcardResponse response = jlptRoadmapService.saveTopicToFlashcardDeck(
+                "user@komorebi.jp",
+                11L,
+                SaveTopicToFlashcardRequest.builder().targetDeckId(44L).build()
+        );
+
+        assertFalse(response.isCreatedNewDeck());
+        assertEquals(1, response.getAddedCount());
+        assertEquals(1, response.getSkippedCount());
+        assertEquals(2, response.getTotalCardsInTopic());
+
+        ArgumentCaptor<List<Flashcard>> captor = ArgumentCaptor.forClass(List.class);
+        verify(flashcardRepository).saveAll(captor.capture());
+        assertEquals(1, captor.getValue().size());
+        assertEquals(FlashcardType.KANJI, captor.getValue().get(0).getCardType());
+        assertEquals(kanjiMoon, captor.getValue().get(0).getKanjiEntry());
     }
 
     @Test

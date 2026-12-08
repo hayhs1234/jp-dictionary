@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom';
 import Icon from '../common/Icon.jsx';
+import AddToFlashcardControl from './AddToFlashcardControl.jsx';
 
 export default function KanjiCard({
+  id = null,
   character,
   strokeCount,
   jlptLevel,
@@ -10,12 +12,11 @@ export default function KanjiCard({
   kunReadings,
   meaning,
 }) {
+  const detailUrl = `/kanji?char=${encodeURIComponent(character || '')}`;
+
   return (
-    <Link
-      to={`/kanji?char=${encodeURIComponent(character || '')}`}
-      className="p-space-md rounded-xl border border-surface-container-high hover:border-primary/50 bg-surface-bright hover:bg-surface-container-low flex flex-col justify-between space-y-space-xs transition-colors group"
-    >
-      <div className="space-y-space-xs">
+    <article className="p-space-md rounded-xl border border-surface-container-high hover:border-primary/50 bg-surface-bright hover:bg-surface-container-low flex flex-col justify-between space-y-space-sm transition-colors group">
+      <Link to={detailUrl} className="space-y-space-xs block">
         <div className="flex items-center justify-between">
           {/* Stroke preview box */}
           <div className="w-16 h-16 rounded-lg bg-surface-container-lowest border border-outline-variant relative kanji-grid-bg flex items-center justify-center group-hover:border-primary/50 transition-colors">
@@ -29,18 +30,31 @@ export default function KanjiCard({
           </div>
         </div>
         <div className="mt-2">
-          <div className="font-headline-sm font-headline-sm text-on-surface">{hanViet}</div>
+          <div className="font-headline-sm font-headline-sm text-on-surface group-hover:text-primary transition-colors">
+            {hanViet}
+          </div>
           <p className="text-body-sm font-body-sm text-on-surface-variant">
             On: {onReadings} • Kun: {kunReadings}
           </p>
           <p className="text-label-sm font-label-sm text-secondary mt-1">Nghĩa: {meaning}</p>
         </div>
-      </div>
+      </Link>
 
-      <div className="pt-2 border-t border-surface-container-high/60 flex items-center justify-end gap-1 text-label-sm font-semibold text-primary">
-        <Icon name="draw" className="text-sm" />
-        <span>Xem nét &amp; luyện viết</span>
+      <div className="pt-2 border-t border-surface-container-high/60 flex flex-wrap items-center justify-between gap-2">
+        <AddToFlashcardControl
+          itemType="KANJI"
+          kanji={{ id, character, hanViet, meaning }}
+          compact
+          align="left"
+        />
+        <Link
+          to={detailUrl}
+          className="inline-flex items-center gap-1 text-label-sm font-semibold text-primary hover:underline shrink-0"
+        >
+          <Icon name="draw" className="text-sm" />
+          <span>Luyện viết</span>
+        </Link>
       </div>
-    </Link>
+    </article>
   );
 }

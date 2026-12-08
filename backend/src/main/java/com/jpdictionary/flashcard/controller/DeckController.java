@@ -2,6 +2,7 @@ package com.jpdictionary.flashcard.controller;
 
 import com.jpdictionary.common.response.ApiResponse;
 import com.jpdictionary.flashcard.dto.AddFlashcardRequest;
+import com.jpdictionary.flashcard.dto.AddKanjiFlashcardRequest;
 import com.jpdictionary.flashcard.dto.CreateDeckRequest;
 import com.jpdictionary.flashcard.dto.DeckSummaryDto;
 import com.jpdictionary.flashcard.dto.FlashcardDto;
@@ -36,9 +37,10 @@ public class DeckController {
     @GetMapping
     public ResponseEntity<ApiResponse<List<DeckSummaryDto>>> getMyDecks(
             Authentication authentication,
-            @RequestParam(name = "entryId", required = false) Long entryId
+            @RequestParam(name = "entryId", required = false) Long entryId,
+            @RequestParam(name = "kanjiEntryId", required = false) Long kanjiEntryId
     ) {
-        List<DeckSummaryDto> decks = deckService.getMyDecks(authentication.getName(), entryId);
+        List<DeckSummaryDto> decks = deckService.getMyDecks(authentication.getName(), entryId, kanjiEntryId);
         return ResponseEntity.ok(ApiResponse.success(decks));
     }
 
@@ -106,6 +108,27 @@ public class DeckController {
     ) {
         deckService.removeWordFromDeck(authentication.getName(), deckId, entryId);
         return ResponseEntity.ok(ApiResponse.success("Đã gỡ từ vựng khỏi bộ thẻ", null));
+    }
+
+    @PostMapping("/{deckId}/flashcards/kanji")
+    public ResponseEntity<ApiResponse<FlashcardDto>> addKanjiToDeck(
+            Authentication authentication,
+            @PathVariable("deckId") Long deckId,
+            @Valid @RequestBody AddKanjiFlashcardRequest request
+    ) {
+        FlashcardDto saved = deckService.addKanjiToDeck(authentication.getName(), deckId, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Đã lưu chữ Hán vào bộ thẻ", saved));
+    }
+
+    @DeleteMapping("/{deckId}/flashcards/kanji/{kanjiEntryId}")
+    public ResponseEntity<ApiResponse<Void>> removeKanjiFromDeck(
+            Authentication authentication,
+            @PathVariable("deckId") Long deckId,
+            @PathVariable("kanjiEntryId") Long kanjiEntryId
+    ) {
+        deckService.removeKanjiFromDeck(authentication.getName(), deckId, kanjiEntryId);
+        return ResponseEntity.ok(ApiResponse.success("Đã gỡ chữ Hán khỏi bộ thẻ", null));
     }
 }
 

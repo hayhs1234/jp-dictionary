@@ -339,10 +339,10 @@ class DictionaryServiceTest {
     void testGetWordDetailBatchesKanjiLookup() {
         DictionaryEntry entry = createMockWord(13L, "先生", "せんせい", "sensei", "n", "giáo viên", (byte) 5);
         KanjiEntry sen = KanjiEntry.builder()
-                .characterText("先").strokeCount(6).jlptLevel("N5").hanViet("TIÊN (Trước)")
+                .id(20L).characterText("先").strokeCount(6).jlptLevel("N5").hanViet("TIÊN (Trước)")
                 .onReadings("セン").kunReadings("さき").meaning("Trước").build();
         KanjiEntry sei = KanjiEntry.builder()
-                .characterText("生").strokeCount(5).jlptLevel("N5").hanViet("SINH (Sống)")
+                .id(21L).characterText("生").strokeCount(5).jlptLevel("N5").hanViet("SINH (Sống)")
                 .onReadings("セイ").kunReadings("い-きる").meaning("Sống").build();
 
         when(entryRepository.findById(13L)).thenReturn(Optional.of(entry));
@@ -351,6 +351,8 @@ class DictionaryServiceTest {
         WordDetailDto detail = dictionaryService.getWordDetail(13L);
         assertEquals("TIÊN SINH", detail.getHanViet());
         assertEquals(2, detail.getKanjiBreakdown().size());
+        assertEquals(20L, detail.getKanjiBreakdown().get(0).getId());
+        assertEquals(21L, detail.getKanjiBreakdown().get(1).getId());
         verify(kanjiEntryRepository, times(1)).findByCharacterTextIn(Set.of("先", "生"));
     }
 
@@ -373,6 +375,7 @@ class DictionaryServiceTest {
 
         KanjiBreakdownDto dto = dictionaryService.getKanjiDetail("食");
         assertNotNull(dto);
+        assertEquals(1L, dto.getId());
         assertEquals("食", dto.getCharacter());
         assertEquals(9, dto.getStrokeCount());
         assertEquals("THỰC (Ăn)", dto.getHanViet());
@@ -414,6 +417,7 @@ class DictionaryServiceTest {
         KanjiPageDto page = dictionaryService.searchKanji(" 苺 ", "other", -1, 0);
         assertNotNull(page);
         assertEquals(1, page.getItems().size());
+        assertEquals(10L, page.getItems().get(0).getId());
         assertEquals("苺", page.getItems().get(0).getCharacter());
         assertEquals("艹", page.getItems().get(0).getRadicals());
         assertEquals(0, page.getPage());
@@ -442,6 +446,7 @@ class DictionaryServiceTest {
 
         KanjiBreakdownDto dto = dictionaryService.getKanjiDetail("蛍");
         assertNotNull(dto);
+        assertEquals(999L, dto.getId());
         assertEquals("蛍", dto.getCharacter());
         assertEquals(11, dto.getStrokeCount());
         assertEquals("ほたる", dto.getKunReadings());

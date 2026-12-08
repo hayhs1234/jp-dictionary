@@ -6,6 +6,7 @@ import com.jpdictionary.dictionary.entity.DictionaryForm;
 import com.jpdictionary.dictionary.entity.DictionaryReading;
 import com.jpdictionary.dictionary.entity.DictionarySearchIndex;
 import com.jpdictionary.dictionary.entity.DictionarySense;
+import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.entity.SenseGloss;
 import com.jpdictionary.dictionary.repository.DictionarySearchIndexRepository;
 import com.jpdictionary.flashcard.dto.DeckSummaryDto;
@@ -14,12 +15,14 @@ import com.jpdictionary.flashcard.dto.PublicDeckSummaryDto;
 import com.jpdictionary.flashcard.dto.PublicFlashcardDto;
 import com.jpdictionary.flashcard.entity.Deck;
 import com.jpdictionary.flashcard.entity.Flashcard;
+import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
 
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -41,7 +44,9 @@ final class FlashcardDtoMapper {
             List<Flashcard> flashcards
     ) {
         List<Long> entryIds = flashcards.stream()
-                .map(card -> card.getDictionaryEntry().getId())
+                .map(Flashcard::getDictionaryEntry)
+                .filter(Objects::nonNull)
+                .map(DictionaryEntry::getId)
                 .distinct()
                 .toList();
         if (entryIds.isEmpty()) {
@@ -52,6 +57,15 @@ final class FlashcardDtoMapper {
     }
 
     static DeckSummaryDto toDeckSummaryDto(Deck deck, long cardCount, boolean containsWord) {
+        return toDeckSummaryDto(deck, cardCount, containsWord, false);
+    }
+
+    static DeckSummaryDto toDeckSummaryDto(
+            Deck deck,
+            long cardCount,
+            boolean containsWord,
+            boolean containsKanji
+    ) {
         Deck sourceDeck = deck.getSourceDeck();
         User sourceAuthor = sourceDeck != null ? sourceDeck.getUser() : null;
 
@@ -61,6 +75,7 @@ final class FlashcardDtoMapper {
                 .description(deck.getDescription())
                 .cardCount(cardCount)
                 .containsWord(containsWord)
+                .containsKanji(containsKanji)
                 .isPublic(deck.isPublic())
                 .cloneCount(deck.getCloneCount())
                 .sourceDeckId(sourceDeck != null ? sourceDeck.getId() : null)
@@ -98,12 +113,36 @@ final class FlashcardDtoMapper {
     }
 
     static FlashcardDto toFlashcardDto(Flashcard card, DictionarySearchIndex searchIndex) {
+        if (resolveCardType(card) == FlashcardType.KANJI) {
+            return toKanjiFlashcardDto(card);
+        }
+        return toWordFlashcardDto(card, searchIndex);
+    }
+
+    static PublicFlashcardDto toPublicFlashcardDto(Flashcard card, DictionarySearchIndex searchIndex) {
+        if (resolveCardType(card) == FlashcardType.KANJI) {
+            return toPublicKanjiFlashcardDto(card);
+        }
+        return toPublicWordFlashcardDto(card, searchIndex);
+    }
+
+    private static FlashcardType resolveCardType(Flashcard card) {
+        if (card.getCardType() != null) {
+            return card.getCardType();
+        }
+        return card.getKanjiEntry() != null && card.getDictionaryEntry() == null
+                ? FlashcardType.KANJI
+                : FlashcardType.WORD;
+    }
+
+    private static FlashcardDto toWordFlashcardDto(Flashcard card, DictionarySearchIndex searchIndex) {
         DictionaryEntry entry = card.getDictionaryEntry();
         WordPreview preview = resolveWordPreview(entry, searchIndex);
 
         return FlashcardDto.builder()
                 .id(card.getId())
                 .deckId(card.getDeck().getId())
+                .cardType(FlashcardType.WORD.name())
                 .dictionaryEntryId(entry.getId())
                 .kanji(preview.kanji())
                 .hiragana(preview.hiragana())
@@ -118,18 +157,66 @@ final class FlashcardDtoMapper {
                 .build();
     }
 
-    static PublicFlashcardDto toPublicFlashcardDto(Flashcard card, DictionarySearchIndex searchIndex) {
+    private static FlashcardDto toKanjiFlashcardDto(Flashcard card) {
+        KanjiEntry kanji = card.getKanjiEntry();
+        return FlashcardDto.builder()
+                .id(card.getId())
+                .deckId(card.getDeck().getId())
+                .cardType(FlashcardType.KANJI.name())
+                .kanjiEntryId(kanji.getId())
+                .kanji(safeText(kanji.getCharacterText()))
+                .hiragana("")
+                .romaji("")
+                .primaryMeaning(safeText(kanji.getMeaning()))
+                .jlptLevel(formatKanjiJlptLevel(kanji.getJlptLevel()))
+                .hanViet(safeText(kanji.getHanViet()))
+                .onReadings(safeText(kanji.getOnReadings()))
+                .kunReadings(safeText(kanji.getKunReadings()))
+                .strokeCount(kanji.getStrokeCount())
+                .radicals(safeText(kanji.getRadicals()))
+                .intervalDays(card.getIntervalDays())
+                .easeFactor(card.getEaseFactor())
+                .repetitions(card.getRepetitions())
+                .nextReviewAt(card.getNextReviewAt())
+                .createdAt(card.getCreatedAt())
+                .build();
+    }
+
+    private static PublicFlashcardDto toPublicWordFlashcardDto(
+            Flashcard card,
+            DictionarySearchIndex searchIndex
+    ) {
         DictionaryEntry entry = card.getDictionaryEntry();
         WordPreview preview = resolveWordPreview(entry, searchIndex);
 
         return PublicFlashcardDto.builder()
                 .id(card.getId())
+                .cardType(FlashcardType.WORD.name())
                 .dictionaryEntryId(entry.getId())
                 .kanji(preview.kanji())
                 .hiragana(preview.hiragana())
                 .romaji(preview.romaji())
                 .primaryMeaning(preview.primaryMeaning())
                 .jlptLevel(preview.jlptLevel())
+                .build();
+    }
+
+    private static PublicFlashcardDto toPublicKanjiFlashcardDto(Flashcard card) {
+        KanjiEntry kanji = card.getKanjiEntry();
+        return PublicFlashcardDto.builder()
+                .id(card.getId())
+                .cardType(FlashcardType.KANJI.name())
+                .kanjiEntryId(kanji.getId())
+                .kanji(safeText(kanji.getCharacterText()))
+                .hiragana("")
+                .romaji("")
+                .primaryMeaning(safeText(kanji.getMeaning()))
+                .jlptLevel(formatKanjiJlptLevel(kanji.getJlptLevel()))
+                .hanViet(safeText(kanji.getHanViet()))
+                .onReadings(safeText(kanji.getOnReadings()))
+                .kunReadings(safeText(kanji.getKunReadings()))
+                .strokeCount(kanji.getStrokeCount())
+                .radicals(safeText(kanji.getRadicals()))
                 .build();
     }
 
@@ -214,6 +301,10 @@ final class FlashcardDtoMapper {
         return jlptLevel != null ? "N" + jlptLevel : "N/A";
     }
 
+    private static String formatKanjiJlptLevel(String jlptLevel) {
+        return jlptLevel != null && !jlptLevel.isBlank() ? jlptLevel : "N/A";
+    }
+
     private static String safeText(String value) {
         return value == null ? "" : value;
     }
@@ -227,4 +318,3 @@ final class FlashcardDtoMapper {
     ) {
     }
 }
-

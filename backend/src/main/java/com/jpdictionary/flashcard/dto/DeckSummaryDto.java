@@ -19,6 +19,7 @@ public class DeckSummaryDto {
     private String description;
     private long cardCount;
     private boolean containsWord;
+    private boolean containsKanji;
 
     @JsonProperty("isPublic")
     private boolean isPublic;

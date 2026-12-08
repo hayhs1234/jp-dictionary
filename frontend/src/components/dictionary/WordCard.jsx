@@ -252,6 +252,7 @@ export default function WordCard({ word, isLoading = false, searchQuery = '' }) 
             {kanjiBreakdown.map((kanjiItem) => (
               <KanjiCard
                 key={kanjiItem.character}
+                id={kanjiItem.id}
                 character={kanjiItem.character}
                 strokeCount={kanjiItem.strokeCount}
                 jlptLevel={kanjiItem.jlptLevel}

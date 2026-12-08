@@ -15,6 +15,7 @@ import com.jpdictionary.flashcard.dto.PublicDeckSummaryDto;
 import com.jpdictionary.flashcard.dto.PublicFlashcardDto;
 import com.jpdictionary.flashcard.entity.Deck;
 import com.jpdictionary.flashcard.entity.Flashcard;
+import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import com.jpdictionary.flashcard.service.PublicDeckService;
@@ -116,7 +117,9 @@ public class PublicDeckServiceImpl implements PublicDeckService {
         List<PublicFlashcardDto> cardDtos = flashcards.stream()
                 .map(card -> FlashcardDtoMapper.toPublicFlashcardDto(
                         card,
-                        indexMap.get(card.getDictionaryEntry().getId())
+                        card.getDictionaryEntry() != null
+                                ? indexMap.get(card.getDictionaryEntry().getId())
+                                : null
                 ))
                 .toList();
 
@@ -166,19 +169,30 @@ public class PublicDeckServiceImpl implements PublicDeckService {
         Deck savedDeck = deckRepository.save(clonedDeck);
 
         List<Flashcard> clonedCards = sourceCards.stream()
-                .map(sourceCard -> Flashcard.builder()
-                        .deck(savedDeck)
-                        .dictionaryEntry(sourceCard.getDictionaryEntry())
-                        .intervalDays(0)
-                        .easeFactor(DEFAULT_EASE_FACTOR)
-                        .repetitions(0)
-                        .nextReviewAt(null)
-                        .build())
+                .map(sourceCard -> cloneCardForDeck(savedDeck, sourceCard))
                 .toList();
         flashcardRepository.saveAll(clonedCards);
         deckRepository.incrementCloneCount(sourceDeck.getId());
 
-        return FlashcardDtoMapper.toDeckSummaryDto(savedDeck, clonedCards.size(), false);
+        return FlashcardDtoMapper.toDeckSummaryDto(savedDeck, clonedCards.size(), false, false);
+    }
+
+    private Flashcard cloneCardForDeck(Deck savedDeck, Flashcard sourceCard) {
+        FlashcardType type = sourceCard.getCardType() != null
+                ? sourceCard.getCardType()
+                : (sourceCard.getKanjiEntry() != null && sourceCard.getDictionaryEntry() == null
+                        ? FlashcardType.KANJI
+                        : FlashcardType.WORD);
+        return Flashcard.builder()
+                .deck(savedDeck)
+                .cardType(type)
+                .dictionaryEntry(sourceCard.getDictionaryEntry())
+                .kanjiEntry(sourceCard.getKanjiEntry())
+                .intervalDays(0)
+                .easeFactor(DEFAULT_EASE_FACTOR)
+                .repetitions(0)
+                .nextReviewAt(null)
+                .build();
     }
 
     private Page<Deck> fetchPublicDeckPage(String keyword, String sort, int page, int size) {

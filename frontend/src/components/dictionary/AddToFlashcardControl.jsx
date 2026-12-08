@@ -6,7 +6,13 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import { extractApiError } from '../../services/authService.js';
 import flashcardService from '../../services/flashcardService.js';
 
-export default function AddToFlashcardControl({ word }) {
+export default function AddToFlashcardControl({
+  word = null,
+  kanji = null,
+  itemType = 'WORD',
+  compact = false,
+  align = 'right',
+}) {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const containerRef = useRef(null);
 
@@ -26,8 +32,13 @@ export default function AddToFlashcardControl({ word }) {
   const [creatingDeck, setCreatingDeck] = useState(false);
   const [createError, setCreateError] = useState('');
 
-  const wordId = word?.id;
-  const wordLabel = word?.kanji || word?.hiragana || '';
+  const isKanji = itemType === 'KANJI' || (!word && Boolean(kanji));
+  const targetId = isKanji ? (kanji?.id ?? kanji?.itemId ?? null) : (word?.id ?? null);
+  const targetLabel = isKanji
+    ? (kanji?.character || kanji?.hanViet || '')
+    : (word?.kanji || word?.hiragana || '');
+  const containsField = isKanji ? 'containsKanji' : 'containsWord';
+  const itemNoun = isKanji ? 'chữ Hán' : 'từ vựng';
 
   useEffect(() => {
     setMenuOpen(false);
@@ -39,7 +50,7 @@ export default function AddToFlashcardControl({ word }) {
     setStatusMessage('');
     setLastSavedDeckName('');
     setDecks([]);
-  }, [wordId]);
+  }, [isKanji, targetId]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -85,14 +96,16 @@ export default function AddToFlashcardControl({ word }) {
   }, []);
 
   const loadDecks = useCallback(async () => {
-    if (!wordId) {
-      setLoadError('Không xác định được mã từ vựng để lưu.');
+    if (!targetId) {
+      setLoadError(`Không xác định được mã ${itemNoun} để lưu.`);
       return;
     }
     setLoadingDecks(true);
     setLoadError('');
     try {
-      const list = await flashcardService.getMyDecks(wordId);
+      const list = isKanji
+        ? await flashcardService.getMyDecks({ kanjiEntryId: targetId })
+        : await flashcardService.getMyDecks(targetId);
       setDecks(Array.isArray(list) ? list : []);
     } catch (err) {
       if (!handleUnauthorizedError(err)) {
@@ -101,10 +114,10 @@ export default function AddToFlashcardControl({ word }) {
     } finally {
       setLoadingDecks(false);
     }
-  }, [wordId, handleUnauthorizedError]);
+  }, [targetId, isKanji, itemNoun, handleUnauthorizedError]);
 
   const handleTriggerClick = () => {
-    if (authLoading) {
+    if (authLoading || !targetId) {
       return;
     }
     if (!isAuthenticated) {
@@ -120,12 +133,14 @@ export default function AddToFlashcardControl({ word }) {
   };
 
   const handleSelectDeck = async (deck) => {
-    if (!wordId || pendingDeckId !== null) {
+    if (!targetId || pendingDeckId !== null) {
       return;
     }
-    if (deck.containsWord) {
+    if (deck[containsField]) {
       setActionError('');
-      setStatusMessage(`Từ này đã có trong bộ thẻ "${deck.name}".`);
+      setStatusMessage(
+        `${isKanji ? 'Chữ Hán' : 'Từ'} này đã có trong bộ thẻ "${deck.name}".`
+      );
       setLastSavedDeckName(deck.name);
       return;
     }
@@ -134,11 +149,15 @@ export default function AddToFlashcardControl({ word }) {
     setActionError('');
     setStatusMessage('');
     try {
-      await flashcardService.addWordToDeck(deck.id, wordId);
+      if (isKanji) {
+        await flashcardService.addKanjiToDeck(deck.id, targetId);
+      } else {
+        await flashcardService.addWordToDeck(deck.id, targetId);
+      }
       setDecks((prev) =>
         prev.map((item) =>
           item.id === deck.id
-            ? { ...item, containsWord: true, cardCount: (item.cardCount || 0) + 1 }
+            ? { ...item, [containsField]: true, cardCount: (item.cardCount || 0) + 1 }
             : item
         )
       );
@@ -147,7 +166,7 @@ export default function AddToFlashcardControl({ word }) {
       setMenuOpen(false);
     } catch (err) {
       if (!handleUnauthorizedError(err)) {
-        setActionError(extractApiError(err, 'Không thể lưu từ vựng vào bộ thẻ.'));
+        setActionError(extractApiError(err, `Không thể lưu ${itemNoun} vào bộ thẻ.`));
       }
     } finally {
       setPendingDeckId(null);
@@ -156,7 +175,7 @@ export default function AddToFlashcardControl({ word }) {
 
   const handleRemoveFromDeck = async (event, deck) => {
     event.stopPropagation();
-    if (!wordId || pendingDeckId !== null) {
+    if (!targetId || pendingDeckId !== null) {
       return;
     }
 
@@ -164,13 +183,17 @@ export default function AddToFlashcardControl({ word }) {
     setActionError('');
     setStatusMessage('');
     try {
-      await flashcardService.removeWordFromDeck(deck.id, wordId);
+      if (isKanji) {
+        await flashcardService.removeKanjiFromDeck(deck.id, targetId);
+      } else {
+        await flashcardService.removeWordFromDeck(deck.id, targetId);
+      }
       setDecks((prev) =>
         prev.map((item) =>
           item.id === deck.id
             ? {
                 ...item,
-                containsWord: false,
+                [containsField]: false,
                 cardCount: Math.max(0, (item.cardCount || 1) - 1),
               }
             : item
@@ -182,7 +205,7 @@ export default function AddToFlashcardControl({ word }) {
       setStatusMessage(`Đã gỡ khỏi bộ thẻ "${deck.name}".`);
     } catch (err) {
       if (!handleUnauthorizedError(err)) {
-        setActionError(extractApiError(err, 'Không thể gỡ từ vựng khỏi bộ thẻ.'));
+        setActionError(extractApiError(err, `Không thể gỡ ${itemNoun} khỏi bộ thẻ.`));
       }
     } finally {
       setPendingDeckId(null);
@@ -196,8 +219,8 @@ export default function AddToFlashcardControl({ word }) {
       setCreateError('Vui lòng nhập tên bộ thẻ.');
       return;
     }
-    if (!wordId) {
-      setCreateError('Không xác định được từ vựng hiện tại.');
+    if (!targetId) {
+      setCreateError(`Không xác định được ${itemNoun} hiện tại.`);
       return;
     }
 
@@ -209,17 +232,21 @@ export default function AddToFlashcardControl({ word }) {
         name: cleanName,
         description: newDeckDescription.trim(),
       });
-      setDecks((prev) => [{ ...createdDeck, containsWord: false, cardCount: 0 }, ...prev]);
+      setDecks((prev) => [{ ...createdDeck, [containsField]: false, cardCount: 0 }, ...prev]);
       setCreatingMode(false);
       setNewDeckName('');
       setNewDeckDescription('');
 
       try {
-        await flashcardService.addWordToDeck(createdDeck.id, wordId);
+        if (isKanji) {
+          await flashcardService.addKanjiToDeck(createdDeck.id, targetId);
+        } else {
+          await flashcardService.addWordToDeck(createdDeck.id, targetId);
+        }
         setDecks((prev) =>
           prev.map((item) =>
             item.id === createdDeck.id
-              ? { ...item, containsWord: true, cardCount: 1 }
+              ? { ...item, [containsField]: true, cardCount: 1 }
               : item
           )
         );
@@ -231,7 +258,7 @@ export default function AddToFlashcardControl({ word }) {
           setActionError(
             extractApiError(
               addErr,
-              `Đã tạo bộ thẻ "${createdDeck.name}" nhưng chưa lưu được từ vựng.`
+              `Đã tạo bộ thẻ "${createdDeck.name}" nhưng chưa lưu được ${itemNoun}.`
             )
           );
         }
@@ -245,33 +272,50 @@ export default function AddToFlashcardControl({ word }) {
     }
   };
 
+  const isDisabled = authLoading || !targetId;
+  const alignmentClass = align === 'left' ? 'left-0' : 'left-0 md:left-auto md:right-0';
+  const containerAlignClass = align === 'left' ? 'items-start' : 'items-start md:items-end';
+
   return (
-    <div className="flex flex-col items-start md:items-end space-y-1.5" ref={containerRef}>
+    <div className={`flex flex-col ${containerAlignClass} space-y-1.5`} ref={containerRef}>
       <div className="relative inline-flex rounded-lg shadow-sm">
         <button
           type="button"
           onClick={handleTriggerClick}
-          disabled={authLoading}
-          className="bg-primary hover:bg-primary-container text-on-primary px-space-md py-2 rounded-l-lg text-label-md font-label-md font-semibold flex items-center space-x-1.5 transition-colors cursor-pointer disabled:opacity-60"
+          disabled={isDisabled}
+          title={
+            !targetId && isKanji
+              ? 'Chữ Hán này chưa có dữ liệu chi tiết trong kho để lưu Flashcard'
+              : undefined
+          }
+          className={`bg-primary hover:bg-primary-container text-on-primary rounded-l-lg font-semibold flex items-center whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+            compact
+              ? 'px-2 py-1 text-xs space-x-1'
+              : 'px-space-md py-2 text-label-md font-label-md space-x-1.5'
+          }`}
         >
-          <Icon name="bookmark_add" className="text-lg" />
-          <span>+ Thêm vào Flashcard</span>
+          <Icon name="bookmark_add" className={compact ? 'text-base' : 'text-lg'} />
+          <span>{compact ? '+ Flashcard' : '+ Thêm vào Flashcard'}</span>
         </button>
 
         <button
           type="button"
           onClick={handleTriggerClick}
-          disabled={authLoading}
+          disabled={isDisabled}
           aria-expanded={menuOpen}
           aria-haspopup="menu"
           title="Chọn bộ thẻ"
-          className="bg-tertiary-container hover:bg-primary text-on-primary px-2 py-2 rounded-r-lg border-l border-primary-fixed/20 flex items-center transition-colors cursor-pointer disabled:opacity-60"
+          className={`bg-tertiary-container hover:bg-primary text-on-primary rounded-r-lg border-l border-primary-fixed/20 flex items-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+            compact ? 'px-1.5 py-1.5' : 'px-2 py-2'
+          }`}
         >
-          <Icon name="arrow_drop_down" className="text-lg" />
+          <Icon name="arrow_drop_down" className={compact ? 'text-base' : 'text-lg'} />
         </button>
 
         {menuOpen && (
-          <div className="absolute left-0 md:left-auto md:right-0 top-full mt-1.5 w-72 bg-surface-container-lowest border border-surface-container-high rounded-xl shadow-xl py-1.5 z-30">
+          <div
+            className={`absolute ${alignmentClass} top-full mt-1.5 w-72 bg-surface-container-lowest border border-surface-container-high rounded-xl shadow-xl py-1.5 z-30`}
+          >
             <div className="px-3 py-2 border-b border-surface-container-high flex items-center justify-between">
               <span className="text-xs text-outline font-bold uppercase tracking-wider">
                 Chọn bộ thẻ lưu trữ
@@ -315,6 +359,7 @@ export default function AddToFlashcardControl({ word }) {
                 ) : (
                   decks.map((deck) => {
                     const isBusy = pendingDeckId === deck.id;
+                    const isSaved = Boolean(deck[containsField]);
                     return (
                       <div
                         key={deck.id}
@@ -338,7 +383,7 @@ export default function AddToFlashcardControl({ word }) {
                             <span className="text-[11px] text-primary font-semibold shrink-0">
                               Đang xử lý...
                             </span>
-                          ) : deck.containsWord ? (
+                          ) : isSaved ? (
                             <span className="text-[11px] font-bold text-primary bg-primary-fixed/60 px-1.5 py-0.5 rounded shrink-0">
                               ✓ Đã lưu
                             </span>
@@ -347,7 +392,7 @@ export default function AddToFlashcardControl({ word }) {
                           )}
                         </button>
 
-                        {deck.containsWord && !isBusy && (
+                        {isSaved && !isBusy && (
                           <button
                             type="button"
                             onClick={(e) => handleRemoveFromDeck(e, deck)}
@@ -385,7 +430,11 @@ export default function AddToFlashcardControl({ word }) {
                     value={newDeckName}
                     onChange={(e) => setNewDeckName(e.target.value)}
                     maxLength={150}
-                    placeholder="Tên bộ thẻ (vd: Từ vựng N3)"
+                    placeholder={
+                      isKanji
+                        ? 'Tên bộ thẻ (vd: Kanji N4)'
+                        : 'Tên bộ thẻ (vd: Từ vựng N3)'
+                    }
                     className="w-full px-2.5 py-1.5 bg-surface-container-low border border-outline-variant focus:border-primary rounded-lg text-body-sm text-on-surface"
                   />
                   <input
@@ -413,7 +462,11 @@ export default function AddToFlashcardControl({ word }) {
                       disabled={creatingDeck}
                       className="px-3 py-1 rounded-lg bg-primary hover:bg-primary-container text-on-primary text-xs font-bold disabled:opacity-60 cursor-pointer"
                     >
-                      {creatingDeck ? 'Đang tạo...' : 'Tạo & Lưu từ'}
+                      {creatingDeck
+                        ? 'Đang tạo...'
+                        : isKanji
+                          ? 'Tạo & Lưu Hán tự'
+                          : 'Tạo & Lưu từ'}
                     </button>
                   </div>
                 </form>
@@ -441,7 +494,15 @@ export default function AddToFlashcardControl({ word }) {
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        wordLabel={wordLabel}
+        wordLabel={isKanji ? '' : targetLabel}
+        subtitle={
+          isKanji ? 'Lưu Hán tự vào bộ thẻ cá nhân' : 'Lưu từ vựng vào bộ thẻ cá nhân'
+        }
+        message={
+          isKanji && targetLabel
+            ? `Bạn cần đăng nhập tài khoản để thêm chữ Hán "${targetLabel}" vào bộ thẻ Flashcard cá nhân.`
+            : ''
+        }
       />
     </div>
   );

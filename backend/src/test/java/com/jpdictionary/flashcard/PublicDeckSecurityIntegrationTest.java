@@ -9,6 +9,7 @@ import com.jpdictionary.auth.repository.UserRepository;
 import com.jpdictionary.auth.service.OtpEmailService;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
 import com.jpdictionary.dictionary.entity.DictionarySearchIndex;
+import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.repository.DictionaryEntryRepository;
 import com.jpdictionary.dictionary.repository.DictionaryFormRepository;
 import com.jpdictionary.dictionary.repository.DictionarySearchIndexRepository;
@@ -16,6 +17,7 @@ import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
 import com.jpdictionary.dictionary.service.DictionaryService;
 import com.jpdictionary.flashcard.entity.Deck;
 import com.jpdictionary.flashcard.entity.Flashcard;
+import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import com.jpdictionary.jlpt.repository.JlptGrammarPointRepository;
@@ -201,14 +203,36 @@ class PublicDeckSecurityIntegrationTest {
                 .andExpect(jsonPath("$.data.items[0].authorDisplayName").value("Minh Anh"))
                 .andExpect(jsonPath("$.data.items[0].isOwner").value(false));
 
+        KanjiEntry sakura = KanjiEntry.builder()
+                .id(45L)
+                .characterText("桜")
+                .strokeCount(10)
+                .jlptLevel("N3")
+                .hanViet("ANH (Hoa anh đào)")
+                .onReadings("オウ")
+                .kunReadings("さくら")
+                .meaning("Hoa anh đào")
+                .radicals("木")
+                .build();
+        Flashcard kanjiCard = Flashcard.builder()
+                .id(78L)
+                .deck(publicDeck)
+                .cardType(FlashcardType.KANJI)
+                .kanjiEntry(sakura)
+                .build();
+
         when(deckRepository.findPublicDeckWithAuthorById(10L)).thenReturn(Optional.of(publicDeck));
-        when(flashcardRepository.findAllByDeckIdOrderByCreatedAtDescIdDesc(10L)).thenReturn(List.of(card));
+        when(flashcardRepository.findAllByDeckIdOrderByCreatedAtDescIdDesc(10L)).thenReturn(List.of(card, kanjiCard));
         when(dictionarySearchIndexRepository.findAllById(List.of(28L))).thenReturn(List.of(wordIndex));
 
         mockMvc.perform(get("/public-decks/10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.deck.name").value("Từ vựng N2"))
-                .andExpect(jsonPath("$.data.flashcards[0].kanji").value("木漏れ日"));
+                .andExpect(jsonPath("$.data.flashcards[0].cardType").value("WORD"))
+                .andExpect(jsonPath("$.data.flashcards[0].kanji").value("木漏れ日"))
+                .andExpect(jsonPath("$.data.flashcards[1].cardType").value("KANJI"))
+                .andExpect(jsonPath("$.data.flashcards[1].kanjiEntryId").value(45))
+                .andExpect(jsonPath("$.data.flashcards[1].kanji").value("桜"));
 
         when(deckRepository.findPublicDeckWithAuthorById(99L)).thenReturn(Optional.empty());
         mockMvc.perform(get("/public-decks/99"))

@@ -9,6 +9,7 @@ import com.jpdictionary.auth.repository.UserRepository;
 import com.jpdictionary.auth.service.OtpEmailService;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
 import com.jpdictionary.dictionary.entity.DictionarySearchIndex;
+import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.repository.DictionaryEntryRepository;
 import com.jpdictionary.dictionary.repository.DictionaryFormRepository;
 import com.jpdictionary.dictionary.repository.DictionarySearchIndexRepository;
@@ -16,6 +17,7 @@ import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
 import com.jpdictionary.dictionary.service.DictionaryService;
 import com.jpdictionary.flashcard.entity.Deck;
 import com.jpdictionary.flashcard.entity.Flashcard;
+import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import com.jpdictionary.jlpt.repository.JlptGrammarPointRepository;
@@ -125,6 +127,7 @@ class DeckSecurityIntegrationTest {
     private Deck primaryDeck;
     private DictionaryEntry wordEntry;
     private DictionarySearchIndex wordIndex;
+    private KanjiEntry kanjiEntry;
 
     @BeforeEach
     void setUp() {
@@ -169,6 +172,18 @@ class DeckSecurityIntegrationTest {
                 .primaryMeaning("ánh nắng lọt qua kẽ lá")
                 .build();
 
+        kanjiEntry = KanjiEntry.builder()
+                .id(45L)
+                .characterText("桜")
+                .strokeCount(10)
+                .jlptLevel("N3")
+                .hanViet("ANH (Hoa anh đào)")
+                .onReadings("オウ")
+                .kunReadings("さくら")
+                .meaning("Hoa anh đào")
+                .radicals("木")
+                .build();
+
         when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("komorebi_user", "komorebi_user"))
                 .thenReturn(Optional.of(primaryUser));
         when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("second_user", "second_user"))
@@ -196,6 +211,14 @@ class DeckSecurityIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(delete("/decks/10/flashcards/entries/28"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/decks/10/flashcards/kanji")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kanjiEntryId\":45}"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(delete("/decks/10/flashcards/kanji/45"))
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(delete("/decks/10"))
@@ -269,6 +292,44 @@ class DeckSecurityIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true));
         verify(flashcardRepository).delete(savedCard);
+
+        when(flashcardRepository.findDeckIdsContainingKanji(1L, 45L)).thenReturn(List.of(10L));
+        mockMvc.perform(get("/decks")
+                        .param("kanjiEntryId", "45")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].containsKanji").value(true));
+
+        when(kanjiEntryRepository.findById(45L)).thenReturn(Optional.of(kanjiEntry));
+        when(flashcardRepository.existsByDeckIdAndKanjiEntryId(10L, 45L)).thenReturn(false);
+        Flashcard savedKanjiCard = Flashcard.builder()
+                .id(56L)
+                .deck(primaryDeck)
+                .cardType(FlashcardType.KANJI)
+                .kanjiEntry(kanjiEntry)
+                .intervalDays(0)
+                .easeFactor(new BigDecimal("2.50"))
+                .repetitions(0)
+                .build();
+        when(flashcardRepository.save(any(Flashcard.class))).thenReturn(savedKanjiCard);
+
+        mockMvc.perform(post("/decks/10/flashcards/kanji")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("kanjiEntryId", 45L))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.cardType").value("KANJI"))
+                .andExpect(jsonPath("$.data.kanjiEntryId").value(45))
+                .andExpect(jsonPath("$.data.kanji").value("桜"))
+                .andExpect(jsonPath("$.data.hanViet").value("ANH (Hoa anh đào)"));
+
+        when(flashcardRepository.findByDeckIdAndKanjiEntryId(10L, 45L)).thenReturn(Optional.of(savedKanjiCard));
+        mockMvc.perform(delete("/decks/10/flashcards/kanji/45")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+        verify(flashcardRepository).delete(savedKanjiCard);
     }
 
     @Test
@@ -292,11 +353,25 @@ class DeckSecurityIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.dictionaryEntryId").isNotEmpty());
 
+        mockMvc.perform(post("/decks/10/flashcards/kanji")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + primaryToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.kanjiEntryId").isNotEmpty());
+
         when(deckRepository.findById(10L)).thenReturn(Optional.of(primaryDeck));
         mockMvc.perform(post("/decks/10/flashcards")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + otherToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"dictionaryEntryId\":28}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false));
+
+        mockMvc.perform(post("/decks/10/flashcards/kanji")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + otherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kanjiEntryId\":45}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.success").value(false));
 

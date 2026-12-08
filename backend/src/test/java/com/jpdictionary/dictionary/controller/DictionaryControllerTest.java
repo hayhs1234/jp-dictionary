@@ -39,6 +39,7 @@ class DictionaryControllerTest {
     @Test
     void shouldReturnPaginatedKanjiList() throws Exception {
         KanjiBreakdownDto item = KanjiBreakdownDto.builder()
+                .id(1L)
                 .character("木")
                 .strokeCount(4)
                 .jlptLevel("Cấp độ N5")
@@ -65,6 +66,7 @@ class DictionaryControllerTest {
                         .param("size", "24"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.items[0].id").value(1))
                 .andExpect(jsonPath("$.data.items[0].character").value("木"))
                 .andExpect(jsonPath("$.data.items[0].radicals").value("木"))
                 .andExpect(jsonPath("$.data.totalItems").value(1));
@@ -74,6 +76,7 @@ class DictionaryControllerTest {
     void shouldReturnKanjiDetailForSingleKanji() throws Exception {
         when(dictionaryService.getKanjiDetail("苺"))
                 .thenReturn(KanjiBreakdownDto.builder()
+                        .id(42L)
                         .character("苺")
                         .strokeCount(8)
                         .jlptLevel("Cấp độ Ngoài JLPT")
@@ -87,6 +90,7 @@ class DictionaryControllerTest {
         mockMvc.perform(get("/dictionary/kanji/苺"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.id").value(42))
                 .andExpect(jsonPath("$.data.character").value("苺"))
                 .andExpect(jsonPath("$.data.strokeCount").value(8));
     }

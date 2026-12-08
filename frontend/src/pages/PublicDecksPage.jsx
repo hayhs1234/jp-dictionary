@@ -5,6 +5,7 @@ import Icon from '../components/common/Icon.jsx';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { extractApiError } from '../services/authService.js';
 import flashcardService from '../services/flashcardService.js';
+import { formatCardCountLabel } from '../utils/flashcardCardHelpers.js';
 
 const SORT_OPTIONS = [
   { value: 'popular', label: 'Phổ biến nhất' },
@@ -145,7 +146,7 @@ export default function PublicDecksPage() {
               Kho bộ thẻ cộng đồng
             </h1>
             <p className="text-body-sm text-on-surface-variant max-w-2xl">
-              Khám phá các bộ thẻ từ vựng được chia sẻ công khai và sao lưu về bộ sưu tập cá nhân
+              Khám phá các bộ thẻ từ vựng &amp; Hán tự được chia sẻ công khai và sao lưu về bộ sưu tập cá nhân
               để học theo tiến độ riêng của bạn.
             </p>
           </div>
@@ -353,7 +354,7 @@ export default function PublicDecksPage() {
                         {deck.name}
                       </Link>
                       <p className="text-body-sm text-on-surface-variant line-clamp-2 mt-1 min-h-[2.5rem]">
-                        {deck.description || 'Bộ thẻ từ vựng tiếng Nhật chia sẻ bởi cộng đồng.'}
+                        {deck.description || 'Bộ thẻ học tiếng Nhật chia sẻ bởi cộng đồng.'}
                       </p>
                     </div>
                   </div>
@@ -361,7 +362,7 @@ export default function PublicDecksPage() {
                   <div className="space-y-3 pt-2 border-t border-surface-container-high">
                     <div className="flex items-center justify-between text-label-sm text-outline">
                       <span className="font-semibold text-primary">
-                        {deck.cardCount || 0} thẻ từ vựng
+                        {formatCardCountLabel(deck.cardCount)}
                       </span>
                       <span className="flex items-center space-x-1">
                         <Icon name="content_copy" className="text-sm" />

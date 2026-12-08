@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../common/Icon.jsx';
+import AddToFlashcardControl from '../dictionary/AddToFlashcardControl.jsx';
 import { speakJapanese } from '../../utils/speech.js';
 import JlptTopicHeaderCard from './JlptTopicHeaderCard.jsx';
 
@@ -10,6 +11,7 @@ export default function JlptKanjiGroupDetail({
   onBack,
   onToggleLearned,
   onOpenQuiz,
+  onOpenBatchFlashcard,
 }) {
   const [filter, setFilter] = useState('all');
 
@@ -28,6 +30,18 @@ export default function JlptKanjiGroupDetail({
         onFilterChange={setFilter}
         onBack={onBack}
         onOpenQuiz={onOpenQuiz}
+        extraAction={
+          onOpenBatchFlashcard ? (
+            <button
+              type="button"
+              onClick={onOpenBatchFlashcard}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-outline-variant bg-surface-container-low hover:bg-primary-fixed/40 text-primary text-label-md font-semibold cursor-pointer transition-colors"
+            >
+              <Icon name="library_add" className="text-lg" />
+              <span>Lưu cả nhóm vào Flashcard</span>
+            </button>
+          ) : null
+        }
       />
 
       {filteredItems.length === 0 ? (
@@ -113,14 +127,28 @@ export default function JlptKanjiGroupDetail({
                   )}
                 </div>
 
-                <div className="pt-2 border-t border-surface-container-high flex items-center justify-between gap-2">
-                  <Link
-                    to={`/kanji?char=${encodeURIComponent(item.character)}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:border-primary hover:text-primary text-on-surface-variant text-label-md font-semibold transition-colors"
-                  >
-                    <Icon name="draw" className="text-base" />
-                    <span>Luyện viết</span>
-                  </Link>
+                <div className="pt-2 border-t border-surface-container-high flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      to={`/kanji?char=${encodeURIComponent(item.character)}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:border-primary hover:text-primary text-on-surface-variant text-label-md font-semibold transition-colors"
+                    >
+                      <Icon name="draw" className="text-base" />
+                      <span>Luyện viết</span>
+                    </Link>
+
+                    <AddToFlashcardControl
+                      itemType="KANJI"
+                      kanji={{
+                        id: item.itemId,
+                        character: item.character,
+                        hanViet: item.hanViet,
+                        meaning: item.meaning,
+                      }}
+                      compact
+                      align="left"
+                    />
+                  </div>
 
                   <button
                     type="button"

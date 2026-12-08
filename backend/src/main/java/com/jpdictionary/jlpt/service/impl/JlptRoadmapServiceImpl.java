@@ -7,6 +7,7 @@ import com.jpdictionary.common.exception.ResourceNotFoundException;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
 import com.jpdictionary.flashcard.entity.Deck;
 import com.jpdictionary.flashcard.entity.Flashcard;
+import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import com.jpdictionary.jlpt.dto.JlptGrammarItemDto;
@@ -277,8 +278,11 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
     ) {
         User user = resolveRequiredUser(userIdentifier);
         JlptTopic topic = resolveTopic(topicId);
-        if (topic.getSkillType() != JlptSkillType.VOCAB) {
-            throw new BadRequestException("Chỉ có thể lưu chủ đề Từ vựng vào bộ thẻ Flashcard");
+        if (topic.getSkillType() == JlptSkillType.GRAMMAR) {
+            throw new BadRequestException("Chỉ có thể lưu chủ đề Từ vựng hoặc Hán tự vào bộ thẻ Flashcard");
+        }
+        if (topic.getSkillType() == JlptSkillType.KANJI) {
+            return saveKanjiTopicToFlashcardDeck(user, topic, request);
         }
 
         List<JlptTopicVocabItem> vocabItems = vocabItemRepository.findAllWithEntryByTopicId(topic.getId());
@@ -287,34 +291,14 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
         }
 
         DeckTarget target = resolveOrCreateTargetDeck(user, topic, request);
-        Set<Long> existingEntryIds = flashcardRepository.findAllByDeckIdOrderByCreatedAtDescIdDesc(target.deck.getId())
-                .stream()
-                .map(card -> card.getDictionaryEntry().getId())
-                .collect(Collectors.toSet());
-
-        List<Flashcard> newCards = new ArrayList<>();
-        int skippedCount = 0;
-        for (JlptTopicVocabItem item : vocabItems) {
-            DictionaryEntry entry = item.getDictionaryEntry();
-            if (existingEntryIds.contains(entry.getId())) {
-                skippedCount++;
-                continue;
-            }
-            existingEntryIds.add(entry.getId());
-            newCards.add(Flashcard.builder()
-                    .deck(target.deck)
-                    .dictionaryEntry(entry)
-                    .intervalDays(0)
-                    .easeFactor(DEFAULT_EASE_FACTOR)
-                    .repetitions(0)
-                    .nextReviewAt(null)
-                    .build());
-        }
-
+        List<Flashcard> existingCards =
+                flashcardRepository.findAllByDeckIdOrderByCreatedAtDescIdDesc(target.deck.getId());
+        List<Flashcard> newCards = buildNewVocabCards(target.deck, vocabItems, existingCards);
         if (!newCards.isEmpty()) {
             flashcardRepository.saveAll(newCards);
         }
 
+        int skippedCount = vocabItems.size() - newCards.size();
         return SaveTopicToFlashcardResponse.builder()
                 .deckId(target.deck.getId())
                 .deckName(target.deck.getName())
@@ -323,6 +307,97 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
                 .skippedCount(skippedCount)
                 .totalCardsInTopic(vocabItems.size())
                 .build();
+    }
+
+    private SaveTopicToFlashcardResponse saveKanjiTopicToFlashcardDeck(
+            User user,
+            JlptTopic topic,
+            SaveTopicToFlashcardRequest request
+    ) {
+        List<JlptTopicKanjiItem> kanjiItems = kanjiItemRepository.findAllWithKanjiByTopicId(topic.getId());
+        if (kanjiItems.isEmpty()) {
+            throw new BadRequestException("Nhóm này chưa có chữ Hán để lưu");
+        }
+
+        DeckTarget target = resolveOrCreateTargetDeck(user, topic, request);
+        List<Flashcard> existingCards =
+                flashcardRepository.findAllByDeckIdOrderByCreatedAtDescIdDesc(target.deck.getId());
+        List<Flashcard> newCards = buildNewKanjiCards(target.deck, kanjiItems, existingCards);
+        if (!newCards.isEmpty()) {
+            flashcardRepository.saveAll(newCards);
+        }
+
+        int skippedCount = kanjiItems.size() - newCards.size();
+        return SaveTopicToFlashcardResponse.builder()
+                .deckId(target.deck.getId())
+                .deckName(target.deck.getName())
+                .createdNewDeck(target.createdNew)
+                .addedCount(newCards.size())
+                .skippedCount(skippedCount)
+                .totalCardsInTopic(kanjiItems.size())
+                .build();
+    }
+
+    private List<Flashcard> buildNewVocabCards(
+            Deck deck,
+            List<JlptTopicVocabItem> vocabItems,
+            List<Flashcard> existingCards
+    ) {
+        Set<Long> existingEntryIds = existingCards.stream()
+                .map(Flashcard::getDictionaryEntry)
+                .filter(java.util.Objects::nonNull)
+                .map(DictionaryEntry::getId)
+                .collect(Collectors.toSet());
+
+        List<Flashcard> newCards = new ArrayList<>();
+        for (JlptTopicVocabItem item : vocabItems) {
+            DictionaryEntry entry = item.getDictionaryEntry();
+            if (existingEntryIds.contains(entry.getId())) {
+                continue;
+            }
+            existingEntryIds.add(entry.getId());
+            newCards.add(Flashcard.builder()
+                    .deck(deck)
+                    .cardType(FlashcardType.WORD)
+                    .dictionaryEntry(entry)
+                    .intervalDays(0)
+                    .easeFactor(DEFAULT_EASE_FACTOR)
+                    .repetitions(0)
+                    .nextReviewAt(null)
+                    .build());
+        }
+        return newCards;
+    }
+
+    private List<Flashcard> buildNewKanjiCards(
+            Deck deck,
+            List<JlptTopicKanjiItem> kanjiItems,
+            List<Flashcard> existingCards
+    ) {
+        Set<Long> existingKanjiIds = existingCards.stream()
+                .map(Flashcard::getKanjiEntry)
+                .filter(java.util.Objects::nonNull)
+                .map(com.jpdictionary.dictionary.entity.KanjiEntry::getId)
+                .collect(Collectors.toSet());
+
+        List<Flashcard> newCards = new ArrayList<>();
+        for (JlptTopicKanjiItem item : kanjiItems) {
+            com.jpdictionary.dictionary.entity.KanjiEntry kanji = item.getKanjiEntry();
+            if (existingKanjiIds.contains(kanji.getId())) {
+                continue;
+            }
+            existingKanjiIds.add(kanji.getId());
+            newCards.add(Flashcard.builder()
+                    .deck(deck)
+                    .cardType(FlashcardType.KANJI)
+                    .kanjiEntry(kanji)
+                    .intervalDays(0)
+                    .easeFactor(DEFAULT_EASE_FACTOR)
+                    .repetitions(0)
+                    .nextReviewAt(null)
+                    .build());
+        }
+        return newCards;
     }
 
     private JlptLevelOverviewDto buildLevelOverview(
@@ -536,11 +611,7 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
                 ? "JLPT " + topic.getJlptLevel() + " • " + topic.getTitle()
                 : requestedName;
         String uniqueName = resolveUniqueDeckName(user.getId(), baseName);
-
-        String description = request != null && request.getDeckDescription() != null
-                && !request.getDeckDescription().isBlank()
-                ? request.getDeckDescription().trim()
-                : "Bộ thẻ từ vựng lộ trình " + topic.getJlptLevel() + " - " + topic.getTitle();
+        String description = resolveDeckDescription(topic, request);
 
         Deck created = deckRepository.save(Deck.builder()
                 .user(user)
@@ -550,6 +621,16 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
                 .cloneCount(0)
                 .build());
         return new DeckTarget(created, true);
+    }
+
+    private String resolveDeckDescription(JlptTopic topic, SaveTopicToFlashcardRequest request) {
+        if (request != null && request.getDeckDescription() != null && !request.getDeckDescription().isBlank()) {
+            return request.getDeckDescription().trim();
+        }
+        String defaultPrefix = topic.getSkillType() == JlptSkillType.KANJI
+                ? "Bộ thẻ Hán tự lộ trình "
+                : "Bộ thẻ từ vựng lộ trình ";
+        return defaultPrefix + topic.getJlptLevel() + " - " + topic.getTitle();
     }
 
     private String resolveUniqueDeckName(Long userId, String baseName) {

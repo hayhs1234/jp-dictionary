@@ -8,6 +8,7 @@ import com.jpdictionary.common.exception.DuplicateResourceException;
 import com.jpdictionary.common.exception.ResourceNotFoundException;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
 import com.jpdictionary.dictionary.entity.DictionarySearchIndex;
+import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.repository.DictionarySearchIndexRepository;
 import com.jpdictionary.flashcard.dto.CloneDeckRequest;
 import com.jpdictionary.flashcard.dto.DeckSummaryDto;
@@ -15,6 +16,7 @@ import com.jpdictionary.flashcard.dto.PublicDeckDetailDto;
 import com.jpdictionary.flashcard.dto.PublicDeckPageDto;
 import com.jpdictionary.flashcard.entity.Deck;
 import com.jpdictionary.flashcard.entity.Flashcard;
+import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -215,6 +217,67 @@ class PublicDeckServiceImplTest {
 
         assertThrows(DuplicateResourceException.class,
                 () -> publicDeckService.clonePublicDeck("learner_b", 10L, null));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void publicDeckDetailAndCloneSupportKanjiFlashcards() {
+        KanjiEntry sakura = KanjiEntry.builder()
+                .id(45L)
+                .characterText("桜")
+                .strokeCount(10)
+                .jlptLevel("N3")
+                .hanViet("ANH (Hoa anh đào)")
+                .onReadings("オウ")
+                .kunReadings("さくら")
+                .meaning("Hoa anh đào")
+                .radicals("木")
+                .build();
+        Flashcard kanjiCard = Flashcard.builder()
+                .id(101L)
+                .deck(publicDeck)
+                .cardType(FlashcardType.KANJI)
+                .kanjiEntry(sakura)
+                .intervalDays(7)
+                .easeFactor(new BigDecimal("2.60"))
+                .repetitions(2)
+                .build();
+
+        when(deckRepository.findPublicDeckWithAuthorById(10L)).thenReturn(Optional.of(publicDeck));
+        when(flashcardRepository.findAllByDeckIdOrderByCreatedAtDescIdDesc(10L))
+                .thenReturn(List.of(kanjiCard, sourceCard));
+        when(dictionarySearchIndexRepository.findAllById(List.of(28L))).thenReturn(List.of(entryIndex));
+
+        PublicDeckDetailDto detail = publicDeckService.getPublicDeckDetail(null, 10L);
+        assertEquals(2, detail.getFlashcards().size());
+        assertEquals("KANJI", detail.getFlashcards().get(0).getCardType());
+        assertEquals(45L, detail.getFlashcards().get(0).getKanjiEntryId());
+        assertEquals("桜", detail.getFlashcards().get(0).getKanji());
+        assertEquals("ANH (Hoa anh đào)", detail.getFlashcards().get(0).getHanViet());
+        assertEquals(10, detail.getFlashcards().get(0).getStrokeCount());
+
+        when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("learner_b", "learner_b"))
+                .thenReturn(Optional.of(learner));
+        when(deckRepository.existsByUserIdAndSourceDeckId(2L, 10L)).thenReturn(false);
+        when(deckRepository.existsByUserIdAndNameIgnoreCase(2L, "Từ vựng N2")).thenReturn(false);
+        when(deckRepository.save(any(Deck.class))).thenAnswer(inv -> {
+            Deck saved = inv.getArgument(0);
+            saved.setId(89L);
+            return saved;
+        });
+
+        DeckSummaryDto cloned = publicDeckService.clonePublicDeck("learner_b", 10L, null);
+        assertEquals(2L, cloned.getCardCount());
+
+        ArgumentCaptor<List<Flashcard>> captor = ArgumentCaptor.forClass(List.class);
+        verify(flashcardRepository).saveAll(captor.capture());
+        List<Flashcard> savedCards = captor.getValue();
+        assertEquals(FlashcardType.KANJI, savedCards.get(0).getCardType());
+        assertEquals(sakura, savedCards.get(0).getKanjiEntry());
+        assertNull(savedCards.get(0).getDictionaryEntry());
+        assertEquals(0, savedCards.get(0).getIntervalDays());
+        assertEquals(FlashcardType.WORD, savedCards.get(1).getCardType());
+        assertEquals(entry, savedCards.get(1).getDictionaryEntry());
     }
 
     private FlashcardRepository.DeckCardCountProjection projection(Long deckId, long count) {

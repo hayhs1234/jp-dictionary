@@ -33,6 +33,38 @@ describe('flashcardService unit tests', () => {
     const withEntry = await flashcardService.getMyDecks(28);
     assert.equal(withEntry[0].containsWord, true);
     assert.deepEqual(calls[1], { url: '/decks', config: { params: { entryId: 28 } } });
+
+    const withKanji = await flashcardService.getMyDecks({ kanjiEntryId: 45 });
+    assert.equal(withKanji[0].containsWord, true);
+    assert.deepEqual(calls[2], { url: '/decks', config: { params: { kanjiEntryId: 45 } } });
+  });
+
+  test('addKanjiToDeck and removeKanjiFromDeck call kanji flashcard endpoints', async () => {
+    const postCalls = [];
+    const deleteCalls = [];
+
+    axiosClient.post = async (url, body) => {
+      postCalls.push({ url, body });
+      return {
+        success: true,
+        data: { id: 108, deckId: 12, cardType: 'KANJI', kanjiEntryId: body.kanjiEntryId, kanji: '桜' },
+      };
+    };
+    axiosClient.delete = async (url) => {
+      deleteCalls.push(url);
+      return { success: true, message: 'OK' };
+    };
+
+    const card = await flashcardService.addKanjiToDeck(12, 45);
+    assert.equal(card.cardType, 'KANJI');
+    assert.equal(card.kanji, '桜');
+
+    await flashcardService.removeKanjiFromDeck(12, 45);
+
+    assert.deepEqual(postCalls, [
+      { url: '/decks/12/flashcards/kanji', body: { kanjiEntryId: 45 } },
+    ]);
+    assert.deepEqual(deleteCalls, ['/decks/12/flashcards/kanji/45']);
   });
 
   test('createDeck, updateDeckVisibility, and addWordToDeck call expected endpoints', async () => {

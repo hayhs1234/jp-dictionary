@@ -4,9 +4,26 @@ function unwrapData(res) {
   return res?.data !== undefined ? res.data : res;
 }
 
+function buildGetDecksConfig(target = null) {
+  if (!target) {
+    return undefined;
+  }
+  if (typeof target === 'object') {
+    const params = {};
+    if (target.entryId) {
+      params.entryId = target.entryId;
+    }
+    if (target.kanjiEntryId) {
+      params.kanjiEntryId = target.kanjiEntryId;
+    }
+    return Object.keys(params).length > 0 ? { params } : undefined;
+  }
+  return { params: { entryId: target } };
+}
+
 export const flashcardService = {
-  async getMyDecks(entryId = null) {
-    const config = entryId ? { params: { entryId } } : undefined;
+  async getMyDecks(target = null) {
+    const config = buildGetDecksConfig(target);
     const res = await axiosClient.get('/decks', config);
     return unwrapData(res);
   },
@@ -36,9 +53,21 @@ export const flashcardService = {
     return unwrapData(res);
   },
 
+  async addKanjiToDeck(deckId, kanjiEntryId) {
+    const res = await axiosClient.post(`/decks/${deckId}/flashcards/kanji`, { kanjiEntryId });
+    return unwrapData(res);
+  },
+
   async removeWordFromDeck(deckId, dictionaryEntryId) {
     const res = await axiosClient.delete(
       `/decks/${deckId}/flashcards/entries/${dictionaryEntryId}`
+    );
+    return unwrapData(res);
+  },
+
+  async removeKanjiFromDeck(deckId, kanjiEntryId) {
+    const res = await axiosClient.delete(
+      `/decks/${deckId}/flashcards/kanji/${kanjiEntryId}`
     );
     return unwrapData(res);
   },

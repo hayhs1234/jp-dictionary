@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class KanjiBreakdownDto {
+    private Long id;
     private String character;
     private Integer strokeCount;
     private String jlptLevel;

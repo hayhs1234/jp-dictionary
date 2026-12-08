@@ -8,14 +8,18 @@ import com.jpdictionary.common.exception.DuplicateResourceException;
 import com.jpdictionary.common.exception.ResourceNotFoundException;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
 import com.jpdictionary.dictionary.entity.DictionarySearchIndex;
+import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.repository.DictionaryEntryRepository;
 import com.jpdictionary.dictionary.repository.DictionarySearchIndexRepository;
+import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
 import com.jpdictionary.flashcard.dto.AddFlashcardRequest;
+import com.jpdictionary.flashcard.dto.AddKanjiFlashcardRequest;
 import com.jpdictionary.flashcard.dto.CreateDeckRequest;
 import com.jpdictionary.flashcard.dto.DeckSummaryDto;
 import com.jpdictionary.flashcard.dto.FlashcardDto;
 import com.jpdictionary.flashcard.entity.Deck;
 import com.jpdictionary.flashcard.entity.Flashcard;
+import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +62,9 @@ class DeckServiceImplTest {
     @Mock
     private DictionarySearchIndexRepository dictionarySearchIndexRepository;
 
+    @Mock
+    private KanjiEntryRepository kanjiEntryRepository;
+
     @InjectMocks
     private DeckServiceImpl deckService;
 
@@ -66,6 +73,7 @@ class DeckServiceImplTest {
     private Deck ownerDeck;
     private DictionaryEntry komorebiEntry;
     private DictionarySearchIndex komorebiIndex;
+    private KanjiEntry sakuraKanji;
 
     @BeforeEach
     void setUp() {
@@ -102,6 +110,18 @@ class DeckServiceImplTest {
                 .primaryReading("こもれび")
                 .primaryRomaji("komorebi")
                 .primaryMeaning("ánh nắng lọt qua kẽ lá")
+                .build();
+
+        sakuraKanji = KanjiEntry.builder()
+                .id(45L)
+                .characterText("桜")
+                .strokeCount(10)
+                .jlptLevel("N3")
+                .hanViet("ANH (Hoa anh đào)")
+                .onReadings("オウ")
+                .kunReadings("さくら")
+                .meaning("Hoa anh đào")
+                .radicals("木")
                 .build();
     }
 
@@ -275,6 +295,108 @@ class DeckServiceImplTest {
 
         deckService.removeWordFromDeck("komorebi_user", 10L, 28L);
 
+        assertFalse(ownerDeck.isPublic());
+        verify(deckRepository).save(ownerDeck);
+    }
+
+    @Test
+    void getMyDecksComputesContainsKanjiFlag() {
+        Deck secondDeck = Deck.builder().id(11L).user(owner).name("Kanji N3").build();
+        when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("komorebi_user", "komorebi_user"))
+                .thenReturn(Optional.of(owner));
+        when(deckRepository.findAllByUserIdOrderByUpdatedAtDescIdDesc(1L))
+                .thenReturn(List.of(ownerDeck, secondDeck));
+        when(flashcardRepository.countCardsByUserId(1L))
+                .thenReturn(List.of(projection(10L, 1L), projection(11L, 3L)));
+        when(flashcardRepository.findDeckIdsContainingKanji(1L, 45L))
+                .thenReturn(List.of(11L));
+
+        List<DeckSummaryDto> decks = deckService.getMyDecks("komorebi_user", null, 45L);
+
+        assertEquals(2, decks.size());
+        assertFalse(decks.get(0).isContainsWord());
+        assertFalse(decks.get(0).isContainsKanji());
+        assertFalse(decks.get(1).isContainsWord());
+        assertTrue(decks.get(1).isContainsKanji());
+    }
+
+    @Test
+    void addKanjiToDeckSavesCardAndValidatesDuplicatesAndErrors() {
+        when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("komorebi_user", "komorebi_user"))
+                .thenReturn(Optional.of(owner));
+        when(deckRepository.findById(10L)).thenReturn(Optional.of(ownerDeck));
+        when(kanjiEntryRepository.findById(45L)).thenReturn(Optional.of(sakuraKanji));
+        when(flashcardRepository.existsByDeckIdAndKanjiEntryId(10L, 45L)).thenReturn(false);
+        when(flashcardRepository.save(any(Flashcard.class))).thenAnswer(inv -> {
+            Flashcard card = inv.getArgument(0);
+            card.setId(108L);
+            return card;
+        });
+
+        FlashcardDto dto = deckService.addKanjiToDeck("komorebi_user", 10L,
+                AddKanjiFlashcardRequest.builder().kanjiEntryId(45L).build());
+
+        ArgumentCaptor<Flashcard> captor = ArgumentCaptor.forClass(Flashcard.class);
+        verify(flashcardRepository).save(captor.capture());
+        Flashcard persisted = captor.getValue();
+        assertEquals(FlashcardType.KANJI, persisted.getCardType());
+        assertNull(persisted.getDictionaryEntry());
+        assertEquals(sakuraKanji, persisted.getKanjiEntry());
+        assertEquals(0, persisted.getIntervalDays());
+        assertEquals(new BigDecimal("2.50"), persisted.getEaseFactor());
+
+        assertEquals(108L, dto.getId());
+        assertEquals("KANJI", dto.getCardType());
+        assertEquals(45L, dto.getKanjiEntryId());
+        assertNull(dto.getDictionaryEntryId());
+        assertEquals("桜", dto.getKanji());
+        assertEquals("ANH (Hoa anh đào)", dto.getHanViet());
+        assertEquals(10, dto.getStrokeCount());
+        assertEquals("N3", dto.getJlptLevel());
+
+        when(flashcardRepository.existsByDeckIdAndKanjiEntryId(10L, 45L)).thenReturn(true);
+        assertThrows(DuplicateResourceException.class, () -> deckService.addKanjiToDeck(
+                "komorebi_user", 10L, AddKanjiFlashcardRequest.builder().kanjiEntryId(45L).build()));
+
+        when(kanjiEntryRepository.findById(999L)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class, () -> deckService.addKanjiToDeck(
+                "komorebi_user", 10L, AddKanjiFlashcardRequest.builder().kanjiEntryId(999L).build()));
+    }
+
+    @Test
+    void getDeckFlashcardsMapsMixedCardsAndRemoveKanjiHidesEmptyPublicDeck() {
+        ownerDeck.setPublic(true);
+        Flashcard wordCard = Flashcard.builder()
+                .id(77L)
+                .deck(ownerDeck)
+                .cardType(FlashcardType.WORD)
+                .dictionaryEntry(komorebiEntry)
+                .build();
+        Flashcard kanjiCard = Flashcard.builder()
+                .id(78L)
+                .deck(ownerDeck)
+                .cardType(FlashcardType.KANJI)
+                .kanjiEntry(sakuraKanji)
+                .build();
+
+        when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("komorebi_user", "komorebi_user"))
+                .thenReturn(Optional.of(owner));
+        when(deckRepository.findById(10L)).thenReturn(Optional.of(ownerDeck));
+        when(flashcardRepository.findAllByDeckIdOrderByCreatedAtDescIdDesc(10L))
+                .thenReturn(List.of(kanjiCard, wordCard));
+        when(dictionarySearchIndexRepository.findAllById(List.of(28L))).thenReturn(List.of(komorebiIndex));
+
+        List<FlashcardDto> cards = deckService.getDeckFlashcards("komorebi_user", 10L);
+        assertEquals(2, cards.size());
+        assertEquals("KANJI", cards.get(0).getCardType());
+        assertEquals("桜", cards.get(0).getKanji());
+        assertEquals("WORD", cards.get(1).getCardType());
+        assertEquals("木漏れ日", cards.get(1).getKanji());
+
+        when(flashcardRepository.findByDeckIdAndKanjiEntryId(10L, 45L)).thenReturn(Optional.of(kanjiCard));
+        when(flashcardRepository.countByDeckId(10L)).thenReturn(0L);
+        deckService.removeKanjiFromDeck("komorebi_user", 10L, 45L);
+        verify(flashcardRepository).delete(kanjiCard);
         assertFalse(ownerDeck.isPublic());
         verify(deckRepository).save(ownerDeck);
     }

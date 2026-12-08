@@ -7,14 +7,18 @@ import com.jpdictionary.common.exception.DuplicateResourceException;
 import com.jpdictionary.common.exception.ResourceNotFoundException;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
 import com.jpdictionary.dictionary.entity.DictionarySearchIndex;
+import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.repository.DictionaryEntryRepository;
 import com.jpdictionary.dictionary.repository.DictionarySearchIndexRepository;
+import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
 import com.jpdictionary.flashcard.dto.AddFlashcardRequest;
+import com.jpdictionary.flashcard.dto.AddKanjiFlashcardRequest;
 import com.jpdictionary.flashcard.dto.CreateDeckRequest;
 import com.jpdictionary.flashcard.dto.DeckSummaryDto;
 import com.jpdictionary.flashcard.dto.FlashcardDto;
 import com.jpdictionary.flashcard.entity.Deck;
 import com.jpdictionary.flashcard.entity.Flashcard;
+import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import com.jpdictionary.flashcard.service.DeckService;
@@ -41,10 +45,17 @@ public class DeckServiceImpl implements DeckService {
     private final UserRepository userRepository;
     private final DictionaryEntryRepository dictionaryEntryRepository;
     private final DictionarySearchIndexRepository dictionarySearchIndexRepository;
+    private final KanjiEntryRepository kanjiEntryRepository;
 
     @Override
     @Transactional(readOnly = true)
     public List<DeckSummaryDto> getMyDecks(String userIdentifier, Long entryId) {
+        return getMyDecks(userIdentifier, entryId, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DeckSummaryDto> getMyDecks(String userIdentifier, Long entryId, Long kanjiEntryId) {
         User user = resolveUser(userIdentifier);
         List<Deck> decks = deckRepository.findAllByUserIdOrderByUpdatedAtDescIdDesc(user.getId());
         if (decks.isEmpty()) {
@@ -55,12 +66,14 @@ public class DeckServiceImpl implements DeckService {
                 flashcardRepository.countCardsByUserId(user.getId())
         );
         Set<Long> deckIdsWithEntry = loadMatchingDeckIds(user.getId(), entryId);
+        Set<Long> deckIdsWithKanji = loadMatchingKanjiDeckIds(user.getId(), kanjiEntryId);
 
         return decks.stream()
                 .map(deck -> FlashcardDtoMapper.toDeckSummaryDto(
                         deck,
                         cardCountMap.getOrDefault(deck.getId(), 0L),
-                        deckIdsWithEntry.contains(deck.getId())
+                        deckIdsWithEntry.contains(deck.getId()),
+                        deckIdsWithKanji.contains(deck.getId())
                 ))
                 .toList();
     }
@@ -83,7 +96,7 @@ public class DeckServiceImpl implements DeckService {
                 .build();
 
         Deck saved = deckRepository.save(deck);
-        return FlashcardDtoMapper.toDeckSummaryDto(saved, 0L, false);
+        return FlashcardDtoMapper.toDeckSummaryDto(saved, 0L, false, false);
     }
 
     @Override
@@ -98,13 +111,13 @@ public class DeckServiceImpl implements DeckService {
                 throw new BadRequestException("Không thể công khai bộ thẻ đã sao lưu từ người khác");
             }
             if (cardCount == 0) {
-                throw new BadRequestException("Bộ thẻ cần có ít nhất 1 từ vựng trước khi công khai");
+                throw new BadRequestException("Bộ thẻ cần có ít nhất 1 thẻ trước khi công khai");
             }
         }
 
         deck.setPublic(isPublic);
         Deck saved = deckRepository.save(deck);
-        return FlashcardDtoMapper.toDeckSummaryDto(saved, cardCount, false);
+        return FlashcardDtoMapper.toDeckSummaryDto(saved, cardCount, false, false);
     }
 
     @Override
@@ -132,7 +145,9 @@ public class DeckServiceImpl implements DeckService {
         return flashcards.stream()
                 .map(card -> FlashcardDtoMapper.toFlashcardDto(
                         card,
-                        indexMap.get(card.getDictionaryEntry().getId())
+                        card.getDictionaryEntry() != null
+                                ? indexMap.get(card.getDictionaryEntry().getId())
+                                : null
                 ))
                 .toList();
     }
@@ -153,6 +168,7 @@ public class DeckServiceImpl implements DeckService {
 
         Flashcard flashcard = Flashcard.builder()
                 .deck(deck)
+                .cardType(FlashcardType.WORD)
                 .dictionaryEntry(entry)
                 .intervalDays(0)
                 .easeFactor(DEFAULT_EASE_FACTOR)
@@ -167,13 +183,55 @@ public class DeckServiceImpl implements DeckService {
 
     @Override
     @Transactional
+    public FlashcardDto addKanjiToDeck(String userIdentifier, Long deckId, AddKanjiFlashcardRequest request) {
+        User user = resolveUser(userIdentifier);
+        Deck deck = resolveOwnedDeck(user.getId(), deckId);
+
+        Long kanjiEntryId = request.getKanjiEntryId();
+        KanjiEntry kanji = kanjiEntryRepository.findById(kanjiEntryId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chữ Hán với id: " + kanjiEntryId));
+
+        if (flashcardRepository.existsByDeckIdAndKanjiEntryId(deck.getId(), kanjiEntryId)) {
+            throw new DuplicateResourceException("Chữ Hán này đã có trong bộ thẻ \"" + deck.getName() + "\"");
+        }
+
+        Flashcard flashcard = Flashcard.builder()
+                .deck(deck)
+                .cardType(FlashcardType.KANJI)
+                .kanjiEntry(kanji)
+                .intervalDays(0)
+                .easeFactor(DEFAULT_EASE_FACTOR)
+                .repetitions(0)
+                .nextReviewAt(null)
+                .build();
+
+        Flashcard saved = flashcardRepository.save(flashcard);
+        return FlashcardDtoMapper.toFlashcardDto(saved, null);
+    }
+
+    @Override
+    @Transactional
     public void removeWordFromDeck(String userIdentifier, Long deckId, Long entryId) {
         User user = resolveUser(userIdentifier);
         Deck deck = resolveOwnedDeck(user.getId(), deckId);
         Flashcard flashcard = flashcardRepository.findByDeckIdAndDictionaryEntryId(deck.getId(), entryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Từ vựng này chưa có trong bộ thẻ"));
         flashcardRepository.delete(flashcard);
+        hideDeckIfEmpty(deck);
+    }
 
+    @Override
+    @Transactional
+    public void removeKanjiFromDeck(String userIdentifier, Long deckId, Long kanjiEntryId) {
+        User user = resolveUser(userIdentifier);
+        Deck deck = resolveOwnedDeck(user.getId(), deckId);
+        Flashcard flashcard = flashcardRepository.findByDeckIdAndKanjiEntryId(deck.getId(), kanjiEntryId)
+                .orElseThrow(() -> new ResourceNotFoundException("Chữ Hán này chưa có trong bộ thẻ"));
+        flashcardRepository.delete(flashcard);
+        hideDeckIfEmpty(deck);
+    }
+
+    private void hideDeckIfEmpty(Deck deck) {
         if (deck.isPublic() && flashcardRepository.countByDeckId(deck.getId()) == 0) {
             deck.setPublic(false);
             deckRepository.save(deck);
@@ -202,6 +260,13 @@ public class DeckServiceImpl implements DeckService {
             return Collections.emptySet();
         }
         return new HashSet<>(flashcardRepository.findDeckIdsContainingEntry(userId, entryId));
+    }
+
+    private Set<Long> loadMatchingKanjiDeckIds(Long userId, Long kanjiEntryId) {
+        if (kanjiEntryId == null || kanjiEntryId <= 0) {
+            return Collections.emptySet();
+        }
+        return new HashSet<>(flashcardRepository.findDeckIdsContainingKanji(userId, kanjiEntryId));
     }
 
     private String normalizeOptionalText(String value) {

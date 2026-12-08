@@ -104,7 +104,7 @@ public class JlptRoadmapController {
                 request
         );
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success("Đã đồng bộ từ vựng chủ đề vào bộ thẻ Flashcard", result));
+                .body(ApiResponse.success("Đã đồng bộ chủ đề vào bộ thẻ Flashcard", result));
     }
 }
 

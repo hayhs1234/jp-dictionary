@@ -265,6 +265,7 @@ public class DictionaryServiceImpl implements DictionaryService {
 
     private KanjiBreakdownDto mapKanjiToDto(KanjiEntry k) {
         return KanjiBreakdownDto.builder()
+                .id(k.getId())
                 .character(k.getCharacterText())
                 .strokeCount(k.getStrokeCount())
                 .jlptLevel(k.getJlptLevel() != null ? "Cấp độ " + k.getJlptLevel() : "Thường dùng")

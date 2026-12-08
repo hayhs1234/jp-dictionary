@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import Icon from '../common/Icon.jsx';
 import StrokeOrderPlayer from '../common/StrokeOrderPlayer.jsx';
 import StrokeWritingCanvas from '../common/StrokeWritingCanvas.jsx';
+import AddToFlashcardControl from '../dictionary/AddToFlashcardControl.jsx';
 import dictionaryService from '../../services/dictionaryService.js';
 import { fetchKanjiStrokeSequence } from '../../utils/kanjiStrokeLoader.js';
 import { speakJapanese } from '../../utils/speech.js';
@@ -172,6 +173,10 @@ export default function KanjiDetailPanel({
       </div>
 
       {/* Readings & Meaning */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AddToFlashcardControl itemType="KANJI" kanji={kanji} align="left" />
+      </div>
+
       <div className="p-3.5 rounded-xl bg-surface-container-low border border-surface-container-high space-y-1.5 text-body-sm">
         <p className="text-on-surface-variant">
           <strong className="text-on-surface">Âm On (音読み):</strong>{' '}

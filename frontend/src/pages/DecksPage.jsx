@@ -1,18 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Icon from '../components/common/Icon.jsx';
 import { extractApiError } from '../services/authService.js';
 import flashcardService from '../services/flashcardService.js';
-
-function speakJapanese(text) {
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window && text) {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'ja-JP';
-    utterance.rate = 0.85;
-    window.speechSynthesis.speak(utterance);
-  }
-}
+import {
+  countFlashcardsByType,
+  filterFlashcardsByType,
+  formatCardCountLabel,
+  isKanjiCard,
+} from '../utils/flashcardCardHelpers.js';
+import { speakJapanese } from '../utils/speech.js';
 
 export default function DecksPage() {
   const [searchParams] = useSearchParams();
@@ -35,11 +32,17 @@ export default function DecksPage() {
 
   const [confirmDeleteDeckId, setConfirmDeleteDeckId] = useState(null);
   const [deletingDeckId, setDeletingDeckId] = useState(null);
-  const [removingEntryId, setRemovingEntryId] = useState(null);
+  const [removingCardId, setRemovingCardId] = useState(null);
+  const [cardTypeFilter, setCardTypeFilter] = useState('all');
   const [togglingVisibility, setTogglingVisibility] = useState(false);
   const [visibilityError, setVisibilityError] = useState('');
 
   const selectedDeck = decks.find((deck) => deck.id === selectedDeckId) || null;
+  const cardCounts = useMemo(() => countFlashcardsByType(cards), [cards]);
+  const visibleCards = useMemo(
+    () => filterFlashcardsByType(cards, cardTypeFilter),
+    [cards, cardTypeFilter]
+  );
 
   const loadCards = useCallback(async (deckId) => {
     if (!deckId) {
@@ -86,6 +89,7 @@ export default function DecksPage() {
   }, [loadDecks]);
 
   useEffect(() => {
+    setCardTypeFilter('all');
     if (selectedDeckId) {
       loadCards(selectedDeckId);
     } else {
@@ -138,15 +142,20 @@ export default function DecksPage() {
     }
   };
 
-  const handleRemoveCard = async (entryId) => {
-    if (!selectedDeckId) {
+  const handleRemoveCard = async (card) => {
+    if (!selectedDeckId || !card) {
       return;
     }
-    setRemovingEntryId(entryId);
+    const kanjiMode = isKanjiCard(card);
+    setRemovingCardId(card.id);
     setCardsError('');
     try {
-      await flashcardService.removeWordFromDeck(selectedDeckId, entryId);
-      setCards((prev) => prev.filter((card) => card.dictionaryEntryId !== entryId));
+      if (kanjiMode) {
+        await flashcardService.removeKanjiFromDeck(selectedDeckId, card.kanjiEntryId);
+      } else {
+        await flashcardService.removeWordFromDeck(selectedDeckId, card.dictionaryEntryId);
+      }
+      setCards((prev) => prev.filter((item) => item.id !== card.id));
       setDecks((prev) =>
         prev.map((deck) => {
           if (deck.id !== selectedDeckId) {
@@ -161,9 +170,14 @@ export default function DecksPage() {
         })
       );
     } catch (err) {
-      setCardsError(extractApiError(err, 'Không thể gỡ từ vựng khỏi bộ thẻ.'));
+      setCardsError(
+        extractApiError(
+          err,
+          `Không thể gỡ ${kanjiMode ? 'chữ Hán' : 'từ vựng'} khỏi bộ thẻ.`
+        )
+      );
     } finally {
-      setRemovingEntryId(null);
+      setRemovingCardId(null);
     }
   };
 
@@ -200,7 +214,7 @@ export default function DecksPage() {
               Bộ thẻ Flashcard cá nhân
             </h1>
             <p className="text-body-sm text-on-surface-variant">
-              Quản lý các bộ thẻ từ vựng tiếng Nhật bạn đã tạo và lưu từ từ điển.
+              Quản lý các bộ thẻ từ vựng và Hán tự tiếng Nhật bạn đã tạo và lưu từ từ điển.
             </p>
           </div>
         </div>
@@ -394,7 +408,7 @@ export default function DecksPage() {
                         )}
                         <div className="flex flex-wrap items-center gap-2 mt-1.5 text-label-sm">
                           <span className="font-semibold text-primary">
-                            {deck.cardCount || 0} thẻ từ vựng
+                            {formatCardCountLabel(deck.cardCount)}
                           </span>
                           {deck.cloneCount > 0 && (
                             <span className="text-outline">• {deck.cloneCount} sao lưu</span>
@@ -513,7 +527,7 @@ export default function DecksPage() {
                       onClick={() => handleToggleVisibility(selectedDeck)}
                       title={
                         !selectedDeck.isPublic && (selectedDeck.cardCount || 0) === 0
-                          ? 'Thêm ít nhất 1 từ vựng để công khai bộ thẻ'
+                          ? 'Thêm ít nhất 1 thẻ để công khai bộ thẻ'
                           : ''
                       }
                       className={`px-3 py-1.5 rounded-lg text-label-sm font-bold flex items-center space-x-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
@@ -537,7 +551,7 @@ export default function DecksPage() {
                   )}
 
                   <span className="px-3 py-1 rounded-full bg-primary-fixed text-primary text-label-sm font-bold">
-                    {cards.length} từ vựng
+                    {formatCardCountLabel(cards.length)}
                   </span>
                 </div>
               </div>
@@ -552,7 +566,7 @@ export default function DecksPage() {
                 !selectedDeck.isPublic &&
                 (selectedDeck.cardCount || 0) === 0 && (
                   <p className="text-xs text-outline">
-                    Thêm ít nhất 1 từ vựng vào bộ thẻ này trước khi chuyển sang chế độ công khai.
+                    Thêm ít nhất 1 thẻ vào bộ thẻ này trước khi chuyển sang chế độ công khai.
                   </p>
                 )}
 
@@ -576,84 +590,211 @@ export default function DecksPage() {
               ) : cards.length === 0 ? (
                 <div className="py-10 text-center space-y-3">
                   <p className="text-body-md text-on-surface-variant">
-                    Bộ thẻ <strong>{selectedDeck.name}</strong> chưa có từ vựng nào.
+                    Bộ thẻ <strong>{selectedDeck.name}</strong> chưa có thẻ nào.
                   </p>
-                  <Link
-                    to="/"
-                    className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-body-sm font-bold transition-colors"
-                  >
-                    <Icon name="search" className="text-lg" />
-                    <span>Tra từ vựng ngay</span>
-                  </Link>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <Link
+                      to="/"
+                      className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-body-sm font-bold transition-colors"
+                    >
+                      <Icon name="search" className="text-lg" />
+                      <span>Tra từ vựng ngay</span>
+                    </Link>
+                    <Link
+                      to="/kanji"
+                      className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl border border-outline-variant bg-surface-container-low hover:border-primary text-primary text-body-sm font-bold transition-colors"
+                    >
+                      <Icon name="draw" className="text-lg" />
+                      <span>Tra Hán tự ngay</span>
+                    </Link>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {cards.map((card) => {
-                    const displayTerm = card.kanji || card.hiragana;
-                    return (
-                      <article
-                        key={card.id}
-                        className="p-space-md rounded-xl border border-surface-container-high bg-surface-container-low hover:border-outline-variant transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-baseline gap-2">
-                            <span className="font-kanji-headline text-2xl font-bold text-on-surface">
-                              {displayTerm}
-                            </span>
-                            {card.hiragana && card.hiragana !== displayTerm && (
-                              <span className="text-body-md text-primary font-medium">
-                                【{card.hiragana}】
-                              </span>
-                            )}
-                            {card.romaji && (
-                              <span className="text-body-sm text-outline">
-                                ({card.romaji})
-                              </span>
-                            )}
-                            {card.jlptLevel && card.jlptLevel !== 'N/A' && (
-                              <span className="px-2 py-0.5 rounded bg-surface-container-highest text-on-surface text-xs font-bold">
-                                {card.jlptLevel}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-body-md text-on-surface-variant font-medium">
-                            {card.primaryMeaning || 'Chưa có giải nghĩa'}
-                          </p>
-                          <p className="text-label-sm text-outline">
-                            Trạng thái:{' '}
-                            {card.repetitions > 0
-                              ? `Đã ôn ${card.repetitions} lần • Chu kỳ ${card.intervalDays} ngày`
-                              : 'Thẻ mới'}
-                          </p>
-                        </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-surface-container-low border border-surface-container-high">
+                      {[
+                        { id: 'all', label: `Tất cả (${cardCounts.total})` },
+                        { id: 'word', label: `Từ vựng (${cardCounts.wordCount})` },
+                        { id: 'kanji', label: `Hán tự (${cardCounts.kanjiCount})` },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setCardTypeFilter(tab.id)}
+                          className={`px-3 py-1 rounded-md text-label-sm font-semibold transition-colors cursor-pointer ${
+                            cardTypeFilter === tab.id
+                              ? 'bg-surface-container-lowest text-primary shadow-xs'
+                              : 'text-on-surface-variant hover:text-on-surface'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-                        <div className="flex items-center space-x-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => speakJapanese(displayTerm)}
-                            title="Nghe phát âm"
-                            className="p-2 rounded-lg border border-surface-container-high bg-surface-container-lowest text-secondary hover:text-primary transition-colors cursor-pointer"
+                  {visibleCards.length === 0 ? (
+                    <div className="py-8 text-center text-body-sm text-on-surface-variant border border-dashed border-surface-container-high rounded-xl">
+                      Không có thẻ nào khớp bộ lọc hiện tại.
+                    </div>
+                  ) : (
+                    visibleCards.map((card) => {
+                      const kanjiMode = isKanjiCard(card);
+                      const displayTerm = card.kanji || card.hiragana;
+                      const isRemoving = removingCardId === card.id;
+
+                      if (kanjiMode) {
+                        return (
+                          <article
+                            key={card.id}
+                            className="p-space-md rounded-xl border border-surface-container-high bg-surface-container-low hover:border-outline-variant transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                           >
-                            <Icon name="volume_up" className="text-lg" />
-                          </button>
-                          <Link
-                            to={`/search?q=${encodeURIComponent(displayTerm)}`}
-                            className="px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-lowest text-label-sm font-semibold text-on-surface hover:text-primary transition-colors"
-                          >
-                            Chi tiết
-                          </Link>
-                          <button
-                            type="button"
-                            disabled={removingEntryId === card.dictionaryEntryId}
-                            onClick={() => handleRemoveCard(card.dictionaryEntryId)}
-                            className="px-3 py-1.5 rounded-lg border border-error/30 text-error hover:bg-error-container/40 text-label-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
-                          >
-                            {removingEntryId === card.dictionaryEntryId ? 'Đang gỡ...' : 'Gỡ'}
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })}
+                            <div className="flex items-start gap-3.5 min-w-0">
+                              <div className="w-14 h-14 rounded-xl bg-surface-container-lowest border border-outline-variant kanji-grid-bg flex items-center justify-center shrink-0">
+                                <span className="font-kanji-headline text-3xl font-bold text-primary">
+                                  {displayTerm}
+                                </span>
+                              </div>
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed-variant text-[11px] font-bold">
+                                    Hán tự
+                                  </span>
+                                  {card.hanViet && (
+                                    <span className="text-title-sm font-bold text-on-surface">
+                                      {card.hanViet}
+                                    </span>
+                                  )}
+                                  {card.jlptLevel && card.jlptLevel !== 'N/A' && (
+                                    <span className="px-2 py-0.5 rounded bg-surface-container-highest text-on-surface text-xs font-bold">
+                                      {card.jlptLevel}
+                                    </span>
+                                  )}
+                                  {card.strokeCount > 0 && (
+                                    <span className="text-label-sm text-outline font-medium">
+                                      {card.strokeCount} nét
+                                    </span>
+                                  )}
+                                  {card.radicals && (
+                                    <span className="text-label-sm text-outline">
+                                      • Bộ {card.radicals}
+                                    </span>
+                                  )}
+                                </div>
+                                {(card.onReadings || card.kunReadings) && (
+                                  <p className="text-body-sm text-on-surface-variant">
+                                    On: {card.onReadings || '-'} • Kun: {card.kunReadings || '-'}
+                                  </p>
+                                )}
+                                <p className="text-body-md text-on-surface font-medium">
+                                  {card.primaryMeaning || 'Chưa có giải nghĩa'}
+                                </p>
+                                <p className="text-label-sm text-outline">
+                                  Trạng thái:{' '}
+                                  {card.repetitions > 0
+                                    ? `Đã ôn ${card.repetitions} lần • Chu kỳ ${card.intervalDays} ngày`
+                                    : 'Thẻ mới'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center space-x-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => speakJapanese(displayTerm)}
+                                title="Nghe phát âm"
+                                className="p-2 rounded-lg border border-surface-container-high bg-surface-container-lowest text-secondary hover:text-primary transition-colors cursor-pointer"
+                              >
+                                <Icon name="volume_up" className="text-lg" />
+                              </button>
+                              <Link
+                                to={`/kanji?char=${encodeURIComponent(displayTerm)}`}
+                                className="px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-lowest text-label-sm font-semibold text-on-surface hover:text-primary transition-colors"
+                              >
+                                Luyện viết
+                              </Link>
+                              <button
+                                type="button"
+                                disabled={isRemoving}
+                                onClick={() => handleRemoveCard(card)}
+                                className="px-3 py-1.5 rounded-lg border border-error/30 text-error hover:bg-error-container/40 text-label-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+                              >
+                                {isRemoving ? 'Đang gỡ...' : 'Gỡ'}
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      }
+
+                      return (
+                        <article
+                          key={card.id}
+                          className="p-space-md rounded-xl border border-surface-container-high bg-surface-container-low hover:border-outline-variant transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-baseline gap-2">
+                              <span className="px-2 py-0.5 rounded bg-primary-fixed text-primary text-[11px] font-bold">
+                                Từ vựng
+                              </span>
+                              <span className="font-kanji-headline text-2xl font-bold text-on-surface">
+                                {displayTerm}
+                              </span>
+                              {card.hiragana && card.hiragana !== displayTerm && (
+                                <span className="text-body-md text-primary font-medium">
+                                  【{card.hiragana}】
+                                </span>
+                              )}
+                              {card.romaji && (
+                                <span className="text-body-sm text-outline">
+                                  ({card.romaji})
+                                </span>
+                              )}
+                              {card.jlptLevel && card.jlptLevel !== 'N/A' && (
+                                <span className="px-2 py-0.5 rounded bg-surface-container-highest text-on-surface text-xs font-bold">
+                                  {card.jlptLevel}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-body-md text-on-surface-variant font-medium">
+                              {card.primaryMeaning || 'Chưa có giải nghĩa'}
+                            </p>
+                            <p className="text-label-sm text-outline">
+                              Trạng thái:{' '}
+                              {card.repetitions > 0
+                                ? `Đã ôn ${card.repetitions} lần • Chu kỳ ${card.intervalDays} ngày`
+                                : 'Thẻ mới'}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center space-x-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => speakJapanese(displayTerm)}
+                              title="Nghe phát âm"
+                              className="p-2 rounded-lg border border-surface-container-high bg-surface-container-lowest text-secondary hover:text-primary transition-colors cursor-pointer"
+                            >
+                              <Icon name="volume_up" className="text-lg" />
+                            </button>
+                            <Link
+                              to={`/search?q=${encodeURIComponent(displayTerm)}`}
+                              className="px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-lowest text-label-sm font-semibold text-on-surface hover:text-primary transition-colors"
+                            >
+                              Chi tiết
+                            </Link>
+                            <button
+                              type="button"
+                              disabled={isRemoving}
+                              onClick={() => handleRemoveCard(card)}
+                              className="px-3 py-1.5 rounded-lg border border-error/30 text-error hover:bg-error-container/40 text-label-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+                            >
+                              {isRemoving ? 'Đang gỡ...' : 'Gỡ'}
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })
+                  )}
                 </div>
               )}
             </>

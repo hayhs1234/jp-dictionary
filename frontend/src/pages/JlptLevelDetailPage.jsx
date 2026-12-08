@@ -401,6 +401,7 @@ export default function JlptLevelDetailPage() {
           onBack={handleBackToTopics}
           onToggleLearned={handleToggleLearned}
           onOpenQuiz={() => setQuizModalOpen(true)}
+          onOpenBatchFlashcard={handleOpenBatchFlashcard}
         />
       ) : topicDetail?.topic?.skillType === 'GRAMMAR' ? (
         <JlptGrammarGroupDetail

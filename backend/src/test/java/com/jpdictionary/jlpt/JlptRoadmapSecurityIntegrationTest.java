@@ -10,6 +10,7 @@ import com.jpdictionary.dictionary.entity.DictionaryEntry;
 import com.jpdictionary.dictionary.entity.DictionaryForm;
 import com.jpdictionary.dictionary.entity.DictionaryReading;
 import com.jpdictionary.dictionary.entity.DictionarySense;
+import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.entity.SenseGloss;
 import com.jpdictionary.dictionary.repository.DictionaryEntryRepository;
 import com.jpdictionary.dictionary.repository.DictionaryFormRepository;
@@ -20,6 +21,7 @@ import com.jpdictionary.flashcard.entity.Deck;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import com.jpdictionary.jlpt.entity.JlptTopic;
+import com.jpdictionary.jlpt.entity.JlptTopicKanjiItem;
 import com.jpdictionary.jlpt.entity.JlptTopicVocabItem;
 import com.jpdictionary.jlpt.entity.UserJlptItemProgress;
 import com.jpdictionary.jlpt.enums.JlptProgressStatus;
@@ -272,6 +274,42 @@ class JlptRoadmapSecurityIntegrationTest {
                         .content("{}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.deckId").value(55))
+                .andExpect(jsonPath("$.data.addedCount").value(1));
+
+        JlptTopic kanjiTopic = JlptTopic.builder()
+                .id(11L)
+                .code("N5_KANJI_01")
+                .jlptLevel("N5")
+                .skillType(JlptSkillType.KANJI)
+                .title("Thời gian & Lịch")
+                .published(true)
+                .build();
+        KanjiEntry kanjiSun = KanjiEntry.builder()
+                .id(2L)
+                .characterText("日")
+                .strokeCount(4)
+                .jlptLevel("N5")
+                .hanViet("NHẬT")
+                .meaning("Mặt trời")
+                .build();
+        when(jlptTopicRepository.findByIdAndPublishedTrue(11L)).thenReturn(Optional.of(kanjiTopic));
+        when(jlptTopicKanjiItemRepository.findAllWithKanjiByTopicId(11L)).thenReturn(List.of(
+                JlptTopicKanjiItem.builder().id(20L).topic(kanjiTopic).kanjiEntry(kanjiSun).displayOrder(1).build()
+        ));
+        when(deckRepository.existsByUserIdAndNameIgnoreCase(1L, "JLPT N5 • Thời gian & Lịch")).thenReturn(false);
+        when(deckRepository.save(any(Deck.class))).thenAnswer(inv -> {
+            Deck saved = inv.getArgument(0);
+            saved.setId(56L);
+            return saved;
+        });
+        when(flashcardRepository.findAllByDeckIdOrderByCreatedAtDescIdDesc(56L)).thenReturn(List.of());
+
+        mockMvc.perform(post("/jlpt/topics/11/flashcard-deck")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.deckId").value(56))
                 .andExpect(jsonPath("$.data.addedCount").value(1));
     }
 

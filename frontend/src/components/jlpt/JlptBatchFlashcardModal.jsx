@@ -60,6 +60,10 @@ export default function JlptBatchFlashcardModal({ isOpen, topic, onClose }) {
       return;
     }
 
+    const isKanjiTopic = topic?.skillType === 'KANJI';
+    const itemNoun = isKanjiTopic ? 'Hán tự' : 'từ vựng';
+    const groupNoun = isKanjiTopic ? 'nhóm' : 'chủ đề';
+
     setSubmitting(true);
     setErrorMsg('');
     try {
@@ -68,30 +72,34 @@ export default function JlptBatchFlashcardModal({ isOpen, topic, onClose }) {
           ? { targetDeckId: Number(selectedDeckId) }
           : {
               deckName: deckName.trim(),
-              deckDescription: `Bộ thẻ từ vựng lộ trình ${topic.jlptLevel}: ${topic.title}`,
+              deckDescription: `Bộ thẻ ${itemNoun} lộ trình ${topic.jlptLevel}: ${topic.title}`,
             };
 
       const saved = await jlptService.saveTopicToFlashcardDeck(topic.id, payload);
       setResult(saved);
     } catch (err) {
-      setErrorMsg(extractApiError(err, 'Không thể đồng bộ chủ đề vào bộ Flashcard.'));
+      setErrorMsg(extractApiError(err, `Không thể đồng bộ ${groupNoun} vào bộ Flashcard.`));
     } finally {
       setSubmitting(false);
     }
   };
+
+  const isKanjiTopic = topic?.skillType === 'KANJI';
+  const itemNoun = isKanjiTopic ? 'Hán tự' : 'từ vựng';
+  const groupNoun = isKanjiTopic ? 'nhóm' : 'chủ đề';
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       maxWidth="max-w-lg"
-      ariaLabel="Lưu cả chủ đề vào Flashcard"
+      ariaLabel={`Lưu cả ${groupNoun} vào Flashcard`}
     >
       <div className="flex items-center justify-between px-space-lg py-space-md border-b border-surface-container-high bg-surface-container-low">
         <div className="flex items-center gap-2">
           <Icon name="style" className="text-primary text-xl" />
           <h2 className="text-title-md font-bold text-on-surface">
-            Lưu chủ đề vào Flashcard
+            Lưu {groupNoun} vào Flashcard
           </h2>
         </div>
         <button
@@ -114,8 +122,11 @@ export default function JlptBatchFlashcardModal({ isOpen, topic, onClose }) {
               </div>
               <p className="text-body-sm text-on-surface">
                 Bộ thẻ <strong>{result.deckName}</strong> đã được thêm{' '}
-                <strong>{result.addedCount}</strong> từ mới
-                {result.skippedCount > 0 ? ` (bỏ qua ${result.skippedCount} từ đã có sẵn)` : ''}.
+                <strong>{result.addedCount}</strong> {isKanjiTopic ? 'Hán tự' : 'từ'} mới
+                {result.skippedCount > 0
+                  ? ` (bỏ qua ${result.skippedCount} ${isKanjiTopic ? 'Hán tự' : 'từ'} đã có sẵn)`
+                  : ''}
+                .
               </p>
             </div>
 
@@ -140,7 +151,7 @@ export default function JlptBatchFlashcardModal({ isOpen, topic, onClose }) {
         ) : (
           <form onSubmit={handleSubmit} className="space-y-space-md">
             <p className="text-body-sm text-on-surface-variant">
-              Toàn bộ <strong>{topic?.totalItems || 0} từ vựng</strong> trong chủ đề{' '}
+              Toàn bộ <strong>{topic?.totalItems || 0} {itemNoun}</strong> trong {groupNoun}{' '}
               <strong>{topic?.title}</strong> sẽ được lưu để bạn ôn tập SRS.
             </p>
 

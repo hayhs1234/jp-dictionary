@@ -1,6 +1,7 @@
 package com.jpdictionary.flashcard.repository;
 
 import com.jpdictionary.flashcard.entity.Flashcard;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -21,8 +22,13 @@ public interface FlashcardRepository extends JpaRepository<Flashcard, Long> {
 
     boolean existsByDeckIdAndDictionaryEntryId(Long deckId, Long dictionaryEntryId);
 
+    boolean existsByDeckIdAndKanjiEntryId(Long deckId, Long kanjiEntryId);
+
     Optional<Flashcard> findByDeckIdAndDictionaryEntryId(Long deckId, Long dictionaryEntryId);
 
+    Optional<Flashcard> findByDeckIdAndKanjiEntryId(Long deckId, Long kanjiEntryId);
+
+    @EntityGraph(attributePaths = {"kanjiEntry"})
     List<Flashcard> findAllByDeckIdOrderByCreatedAtDescIdDesc(Long deckId);
 
     long countByDeckId(Long deckId);
@@ -43,4 +49,9 @@ public interface FlashcardRepository extends JpaRepository<Flashcard, Long> {
             + "FROM Flashcard f "
             + "WHERE f.deck.user.id = :userId AND f.dictionaryEntry.id = :entryId")
     List<Long> findDeckIdsContainingEntry(@Param("userId") Long userId, @Param("entryId") Long entryId);
+
+    @Query("SELECT f.deck.id "
+            + "FROM Flashcard f "
+            + "WHERE f.deck.user.id = :userId AND f.kanjiEntry.id = :kanjiEntryId")
+    List<Long> findDeckIdsContainingKanji(@Param("userId") Long userId, @Param("kanjiEntryId") Long kanjiEntryId);
 }

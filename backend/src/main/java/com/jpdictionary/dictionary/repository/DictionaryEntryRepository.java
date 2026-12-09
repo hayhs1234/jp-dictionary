@@ -56,7 +56,8 @@ public interface DictionaryEntryRepository extends JpaRepository<DictionaryEntry
             + "(SELECT r.entry_id AS id "
             + " FROM dictionary_readings r "
             + " INNER JOIN dictionary_entries e ON e.id = r.entry_id "
-            + " WHERE r.romaji IN (:terms) "
+            + " WHERE :allowRomaji = TRUE "
+            + "   AND r.romaji IN (:terms) "
             + "   AND (:jlptLevel IS NULL OR e.jlpt_level = :jlptLevel) "
             + "   AND (:posCategory IS NULL OR EXISTS ("
             + "       SELECT 1 FROM dictionary_senses s "
@@ -68,6 +69,7 @@ public interface DictionaryEntryRepository extends JpaRepository<DictionaryEntry
             nativeQuery = true)
     List<Long> findExactMatchIdsByTerms(
             @Param("terms") Collection<String> terms,
+            @Param("allowRomaji") boolean allowRomaji,
             @Param("jlptLevel") Byte jlptLevel,
             @Param("posCategory") String posCategory,
             @Param("limit") int limit

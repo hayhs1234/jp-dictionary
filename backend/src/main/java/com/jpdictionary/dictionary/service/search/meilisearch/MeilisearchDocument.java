@@ -25,8 +25,11 @@ public class MeilisearchDocument {
     private String primaryMeaning;
     private String formsText;
     private String readingsText;
+    private String formsKanaNorm;
+    private String readingsKanaNorm;
     private String romajiText;
-    private String meaningsText;
-    private String meaningsAscii;
+    private String meaningsViText;
+    private String meaningsViAscii;
+    private String meaningsEnText;
 }
 

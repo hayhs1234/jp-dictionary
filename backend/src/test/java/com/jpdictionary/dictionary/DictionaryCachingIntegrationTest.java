@@ -6,7 +6,7 @@ import com.jpdictionary.config.CacheConfig;
 import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
-import com.jpdictionary.dictionary.dto.WordSummaryDto;
+import com.jpdictionary.dictionary.dto.WordPageDto;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
 import com.jpdictionary.dictionary.entity.DictionaryForm;
 import com.jpdictionary.dictionary.entity.DictionaryReading;
@@ -49,6 +49,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -135,7 +136,8 @@ class DictionaryCachingIntegrationTest {
         @DisplayName("Should serve repeated search, suggest, detail, and kanji calls from Caffeine cache")
         void testCaffeineCachesRepeatedReadsAndEvictsOnReindex() {
                 DictionaryEntry entry = createSampleEntry(1L, "食べる", "たべる", "taberu", "ăn", (byte) 5);
-                when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べる")), isNull(), isNull(), anyInt()))
+                when(entryRepository.findExactMatchIdsByTerms(
+                                eq(List.of("食べる")), eq(false), isNull(), isNull(), anyInt()))
                                 .thenReturn(List.of(1L));
                 when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
                 when(entryRepository.findById(1L)).thenReturn(Optional.of(entry));
@@ -147,32 +149,38 @@ class DictionaryCachingIntegrationTest {
                 when(kanjiEntryRepository.findByCharacterTextIn(anyCollection())).thenReturn(List.of(shoku));
 
                 Object[] row = new Object[] { 1L, "食べる", "たべる", "taberu", "ăn", (byte) 5 };
-                when(searchIndexRepository.findSuggestionRowsPrefix("tabe%", 8))
+                when(searchIndexRepository.findSuggestionRowsPrefix("tabe%", true, 8))
                                 .thenReturn(Collections.singletonList(row));
 
-                // 1. Search cache hit + eviction on reindex
-                List<WordSummaryDto> s1 = dictionaryService.search("食べる", null, null);
-                List<WordSummaryDto> s2 = dictionaryService.search(" 食べる ", null, null);
-                assertEquals(1, s1.size());
+                // 1. Search cache hit + eviction on reindex (page-aware)
+                WordPageDto s1 = dictionaryService.search("食べる", null, null, 0, 20);
+                WordPageDto s2 = dictionaryService.search(" 食べる ", null, null, 0, 20);
+                assertEquals(1, s1.getItems().size());
                 assertEquals(s1, s2);
                 verify(entryRepository, times(1))
-                                .findExactMatchIdsByTerms(eq(List.of("食べる")), isNull(), isNull(), anyInt());
+                                .findExactMatchIdsByTerms(eq(List.of("食べる")), anyBoolean(), isNull(), isNull(), anyInt());
+
+                // Different page should miss page-0 cache entry
+                WordPageDto sPage1 = dictionaryService.search("食べる", null, null, 1, 20);
+                assertEquals(0, sPage1.getItems().size());
+                verify(entryRepository, times(2))
+                                .findExactMatchIdsByTerms(eq(List.of("食べる")), anyBoolean(), isNull(), isNull(), anyInt());
 
                 // Trigger reindexAll -> should evict wordSearch & wordSuggest caches
                 when(entryRepository.findAll(any(Pageable.class)))
                                 .thenReturn(new PageImpl<>(List.of(entry)));
                 searchIndexService.reindexAll();
 
-                dictionaryService.search("食べる", null, null);
-                verify(entryRepository, times(2))
-                                .findExactMatchIdsByTerms(eq(List.of("食べる")), isNull(), isNull(), anyInt());
+                dictionaryService.search("食べる", null, null, 0, 20);
+                verify(entryRepository, times(3))
+                                .findExactMatchIdsByTerms(eq(List.of("食べる")), anyBoolean(), isNull(), isNull(), anyInt());
 
                 // 2. Suggest cache hit
                 List<SuggestionDto> sug1 = dictionaryService.getSuggestions("tabe");
                 List<SuggestionDto> sug2 = dictionaryService.getSuggestions("TABE");
                 assertEquals(1, sug1.size());
                 assertEquals(sug1, sug2);
-                verify(searchIndexRepository, times(1)).findSuggestionRowsPrefix("tabe%", 8);
+                verify(searchIndexRepository, times(1)).findSuggestionRowsPrefix("tabe%", true, 8);
 
                 // 3. Word detail cache hit
                 WordDetailDto d1 = dictionaryService.getWordDetail(1L);

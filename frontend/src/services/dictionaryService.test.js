@@ -4,26 +4,35 @@ import axiosClient from './api/axiosClient.js';
 import dictionaryService, { formatDictionaryError } from './dictionaryService.js';
 
 describe('Frontend dictionaryService unit tests', () => {
-  test('search returns matching fallback words when query matches', async () => {
-    const results = await dictionaryService.search({ q: 'taberu' });
-    assert.ok(Array.isArray(results));
-    assert.ok(results.length > 0);
-    assert.equal(results[0].kanji, '食べる');
-    assert.equal(results[0].hiragana, 'たべる');
-    assert.equal(results[0].pitchAccent, '[2] 中高 (Nakadaka)');
-    assert.equal(results[0].primaryMeaning, 'ăn, dùng bữa');
+  test('search returns paginated fallback words when query matches', async () => {
+    const page = await dictionaryService.search({ q: 'taberu' });
+    assert.ok(Array.isArray(page.items));
+    assert.ok(page.items.length > 0);
+    assert.equal(page.page, 0);
+    assert.equal(page.totalItems, page.items.length);
+    assert.equal(page.items[0].kanji, '食べる');
+    assert.equal(page.items[0].hiragana, 'たべる');
+    assert.equal(page.items[0].pitchAccent, '[2] 中高 (Nakadaka)');
+    assert.equal(page.items[0].primaryMeaning, 'ăn, dùng bữa');
   });
 
-  test('search returns empty array when query does not match any word', async () => {
-    const results = await dictionaryService.search({ q: 'nonexistentword999' });
-    assert.ok(Array.isArray(results));
-    assert.equal(results.length, 0);
+  test('search returns empty page when query does not match any word', async () => {
+    const page = await dictionaryService.search({ q: 'nonexistentword999' });
+    assert.ok(Array.isArray(page.items));
+    assert.equal(page.items.length, 0);
+    assert.equal(page.totalItems, 0);
+    assert.equal(page.totalPages, 0);
   });
 
-  test('search filters by JLPT level correctly', async () => {
-    const results = await dictionaryService.search({ q: '', jlpt: 'N5' });
-    assert.ok(Array.isArray(results));
-    assert.ok(results.every((w) => w.jlptLevel === 'N5'));
+  test('search filters by JLPT level and slices fallback pages correctly', async () => {
+    const page0 = await dictionaryService.search({ q: '', jlpt: 'N5', page: 0, size: 2 });
+    const page1 = await dictionaryService.search({ q: '', jlpt: 'N5', page: 1, size: 2 });
+    assert.equal(page0.items.length, 2);
+    assert.equal(page0.totalPages, 2);
+    assert.equal(page0.totalItems, 4);
+    assert.equal(page1.items.length, 2);
+    assert.ok(page0.items.every((w) => w.jlptLevel === 'N5'));
+    assert.notEqual(page0.items[0].id, page1.items[0].id);
   });
 
   test('getSuggestions returns autocomplete items matching query', async () => {
@@ -46,10 +55,10 @@ describe('Frontend dictionaryService unit tests', () => {
   });
 
   test('search and getWordDetail return multiple senses for polysemous words', async () => {
-    const results = await dictionaryService.search({ q: '直す' });
-    assert.ok(Array.isArray(results));
-    assert.ok(results.length > 0);
-    const word = results[0];
+    const page = await dictionaryService.search({ q: '直す' });
+    assert.ok(Array.isArray(page.items));
+    assert.ok(page.items.length > 0);
+    const word = page.items[0];
     assert.equal(word.kanji, '直す');
     assert.ok(Array.isArray(word.senses));
     assert.equal(word.senses.length, 4);
@@ -62,27 +71,58 @@ describe('Frontend dictionaryService unit tests', () => {
 
   test('search filters by POS type correctly (noun, verb, adj)', async () => {
     const verbs = await dictionaryService.search({ q: '', type: 'verb' });
-    assert.ok(Array.isArray(verbs));
-    assert.ok(verbs.length > 0);
-    assert.ok(verbs.every((w) => w.partOfSpeech.includes('Động từ') || w.partOfSpeech.includes('動')));
+    assert.ok(Array.isArray(verbs.items));
+    assert.ok(verbs.items.length > 0);
+    assert.ok(verbs.items.every((w) => w.partOfSpeech.includes('Động từ') || w.partOfSpeech.includes('動')));
 
     const nouns = await dictionaryService.search({ q: '', type: 'noun' });
-    assert.ok(Array.isArray(nouns));
-    assert.ok(nouns.length > 0);
-    assert.ok(nouns.every((w) => w.partOfSpeech.includes('Danh từ') || w.partOfSpeech.includes('名')));
+    assert.ok(Array.isArray(nouns.items));
+    assert.ok(nouns.items.length > 0);
+    assert.ok(nouns.items.every((w) => w.partOfSpeech.includes('Danh từ') || w.partOfSpeech.includes('名')));
 
     const adjs = await dictionaryService.search({ q: '', type: 'adj' });
-    assert.ok(Array.isArray(adjs));
-    assert.ok(adjs.length > 0);
-    assert.ok(adjs.every((w) => w.partOfSpeech.includes('Tính từ') || w.partOfSpeech.includes('形')));
+    assert.ok(Array.isArray(adjs.items));
+    assert.ok(adjs.items.length > 0);
+    assert.ok(adjs.items.every((w) => w.partOfSpeech.includes('Tính từ') || w.partOfSpeech.includes('形')));
 
     const adverbs = await dictionaryService.search({ q: '', type: 'adverb' });
-    assert.ok(Array.isArray(adverbs));
-    assert.ok(!adverbs.some((w) => w.kanji === '食べる'));
+    assert.ok(Array.isArray(adverbs.items));
+    assert.ok(!adverbs.items.some((w) => w.kanji === '食べる'));
 
     const others = await dictionaryService.search({ q: '', type: 'other' });
-    assert.ok(Array.isArray(others));
-    assert.equal(others.length, 0);
+    assert.ok(Array.isArray(others.items));
+    assert.equal(others.items.length, 0);
+  });
+
+  test('search unwraps paginated WordPageDto response from backend API', async () => {
+    const originalGet = axiosClient.get;
+    try {
+      axiosClient.get = async (url, config) => {
+        assert.equal(url, '/dictionary/search');
+        assert.deepEqual(config.params, { q: '食べ', jlpt: 'N5', page: 1, size: 10 });
+        return {
+          data: {
+            items: [{ id: 1, kanji: '食べる' }],
+            page: 1,
+            size: 10,
+            totalItems: 11,
+            totalPages: 2,
+          },
+        };
+      };
+
+      const page = await dictionaryService.search(
+        { q: '食べ', jlpt: 'N5', page: 1, size: 10 },
+        { throwOnError: true }
+      );
+      assert.equal(page.items.length, 1);
+      assert.equal(page.page, 1);
+      assert.equal(page.size, 10);
+      assert.equal(page.totalItems, 11);
+      assert.equal(page.totalPages, 2);
+    } finally {
+      axiosClient.get = originalGet;
+    }
   });
 
   test('searchKanji and getKanji call expected endpoints and unwrap ApiResponse data', async () => {

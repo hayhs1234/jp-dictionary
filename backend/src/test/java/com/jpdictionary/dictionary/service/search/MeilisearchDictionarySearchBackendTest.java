@@ -123,8 +123,8 @@ class MeilisearchDictionarySearchBackendTest {
     void testFallbackToMySqlOnError() {
         when(meilisearchClient.search(any(MeilisearchSearchRequest.class)))
                 .thenThrow(new IllegalStateException("Connection refused"));
-        when(mySqlFallback.searchEntryIds("komorebi", null, PosCategory.ALL, 20))
-                .thenReturn(List.of(28L));
+        when(mySqlFallback.searchEntryIds("komorebi", null, PosCategory.ALL, 0, 20))
+                .thenReturn(new DictionarySearchBackend.SearchPageResult(List.of(28L), 1L));
         when(mySqlFallback.getSuggestions("komorebi", 8))
                 .thenReturn(List.of(SuggestionDto.builder().id(28L).term("木漏れ日").build()));
 
@@ -134,6 +134,103 @@ class MeilisearchDictionarySearchBackendTest {
         properties.setFallbackOnError(false);
         assertThrows(IllegalStateException.class,
                 () -> backend.searchEntryIds("komorebi", null, PosCategory.ALL, 20));
+    }
+
+    @Test
+    @DisplayName("Should pass offset and return estimatedTotalHits when paginating filter-only queries")
+    void testSearchEntryIdsFilterOnlyPagination() {
+        MeilisearchSearchResponse resp = new MeilisearchSearchResponse(
+                List.of(
+                        MeilisearchSearchResponse.Hit.builder().id(21L).build(),
+                        MeilisearchSearchResponse.Hit.builder().id(22L).build()
+                ),
+                2L
+        );
+        resp.setEstimatedTotalHits(165L);
+        when(meilisearchClient.search(any(MeilisearchSearchRequest.class))).thenReturn(resp);
+
+        DictionarySearchBackend.SearchPageResult pageResult =
+                backend.searchEntryIds("", (byte) 5, PosCategory.ALL, 1, 20);
+
+        assertEquals(List.of(21L, 22L), pageResult.entryIds());
+        assertEquals(165L, pageResult.totalItems());
+
+        ArgumentCaptor<MeilisearchSearchRequest> captor = ArgumentCaptor.forClass(MeilisearchSearchRequest.class);
+        verify(meilisearchClient).search(captor.capture());
+        assertEquals(20, captor.getValue().getOffset());
+        assertEquals(20, captor.getValue().getLimit());
+    }
+
+    @Test
+    @DisplayName("Should slice multiSearch hits across pages and return total merged items")
+    void testMultiSearchPaginationSlice() {
+        MeilisearchSearchResponse primary = new MeilisearchSearchResponse(
+                List.of(
+                        MeilisearchSearchResponse.Hit.builder().id(10L).rankingScore(0.95).build(),
+                        MeilisearchSearchResponse.Hit.builder().id(11L).rankingScore(0.92).build()
+                ),
+                1L
+        );
+        MeilisearchSearchResponse root = new MeilisearchSearchResponse(
+                List.of(
+                        MeilisearchSearchResponse.Hit.builder().id(12L).rankingScore(0.90).build()
+                ),
+                1L
+        );
+        when(meilisearchClient.multiSearch(anyList()))
+                .thenReturn(new MeilisearchSearchResponse.MultiSearchResponse(List.of(primary, root)));
+
+        DictionarySearchBackend.SearchPageResult page1 =
+                backend.searchEntryIds("食べた", null, PosCategory.ALL, 1, 2);
+        assertEquals(List.of(12L), page1.entryIds());
+        assertEquals(3L, page1.totalItems());
+    }
+
+    @Test
+    @DisplayName("Should include multi-step deinflected roots and kana variants in multiSearch")
+    void testMultiStepAndKatakanaMultiSearch() {
+        MeilisearchSearchResponse primary = new MeilisearchSearchResponse(List.of(), 1L);
+        MeilisearchSearchResponse variantOrRoot = new MeilisearchSearchResponse(
+                List.of(MeilisearchSearchResponse.Hit.builder().id(1L).rankingScore(0.95).build()),
+                1L
+        );
+        when(meilisearchClient.multiSearch(anyList()))
+                .thenReturn(new MeilisearchSearchResponse.MultiSearchResponse(List.of(primary, variantOrRoot)));
+
+        List<Long> multiIds = backend.searchEntryIds("食べさせられた", null, PosCategory.ALL, 20);
+        assertEquals(List.of(1L), multiIds);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<MeilisearchSearchRequest>> captor = ArgumentCaptor.forClass(List.class);
+        verify(meilisearchClient).multiSearch(captor.capture());
+        List<String> sentQueries = captor.getValue().stream().map(MeilisearchSearchRequest::getQ).toList();
+        org.junit.jupiter.api.Assertions.assertTrue(sentQueries.contains("食べる"));
+
+        List<Long> kataIds = backend.searchEntryIds("タベマシタ", null, PosCategory.ALL, 20);
+        assertEquals(List.of(1L), kataIds);
+    }
+
+    @Test
+    @DisplayName("Should fall back to Kana variants in Meilisearch suggestions when results < limit")
+    void testGetSuggestionsWithKanaVariants() {
+        MeilisearchSearchResponse hiraResp = new MeilisearchSearchResponse(List.of(), 1L);
+        MeilisearchSearchResponse kataResp = new MeilisearchSearchResponse(
+                List.of(MeilisearchSearchResponse.Hit.builder()
+                        .id(200L)
+                        .primaryForm("スマホ")
+                        .primaryReading("スマホ")
+                        .primaryRomaji("sumaho")
+                        .primaryMeaning("điện thoại thông minh")
+                        .build()),
+                1L
+        );
+        when(meilisearchClient.search(any(MeilisearchSearchRequest.class)))
+                .thenReturn(hiraResp)
+                .thenReturn(kataResp);
+
+        List<SuggestionDto> suggestions = backend.getSuggestions("すまほ", 8);
+        assertEquals(1, suggestions.size());
+        assertEquals("スマホ", suggestions.get(0).getTerm());
     }
 }
 

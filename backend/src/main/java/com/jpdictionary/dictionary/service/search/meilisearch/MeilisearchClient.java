@@ -69,8 +69,8 @@ public class MeilisearchClient {
         Map<String, Object> settings = Map.of(
                 "searchableAttributes", List.of(
                         "primaryForm", "primaryReading", "primaryRomaji",
-                        "formsText", "readingsText", "romajiText",
-                        "meaningsText", "meaningsAscii"
+                        "formsText", "readingsText", "formsKanaNorm", "readingsKanaNorm", "romajiText",
+                        "meaningsViText", "meaningsViAscii", "meaningsEnText"
                 ),
                 "filterableAttributes", List.of("jlptLevel", "posCategories"),
                 "sortableAttributes", List.of("frequencyRank", "jlptLevel"),
@@ -82,14 +82,19 @@ public class MeilisearchClient {
                         Map.of(
                                 "locales", List.of("jpn"),
                                 "attributePatterns", List.of(
-                                        "primaryForm", "primaryReading", "formsText", "readingsText"
+                                        "primaryForm", "primaryReading", "formsText",
+                                        "readingsText", "formsKanaNorm", "readingsKanaNorm"
                                 )
                         ),
                         Map.of(
-                                "locales", List.of("vie", "eng"),
+                                "locales", List.of("vie"),
                                 "attributePatterns", List.of(
-                                        "primaryMeaning", "meaningsText", "meaningsAscii"
+                                        "primaryMeaning", "meaningsViText", "meaningsViAscii"
                                 )
+                        ),
+                        Map.of(
+                                "locales", List.of("eng"),
+                                "attributePatterns", List.of("meaningsEnText")
                         )
                 ),
                 "typoTolerance", Map.of(

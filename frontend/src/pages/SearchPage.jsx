@@ -19,8 +19,8 @@ export default function SearchPage() {
   const lastHandledKeyRef = useRef(null);
 
   const syncUrlParams = useCallback(
-    (term, jlpt, type) => {
-      const nextCriteria = { q: term, jlpt, type };
+    (term, jlpt, type, page = 0) => {
+      const nextCriteria = { q: term, jlpt, type, page };
       const nextKey = serializeSearchKey(nextCriteria);
       const currentKey = serializeSearchKey(parseDictionarySearchParams(searchParams));
       if (nextKey === currentKey) {
@@ -38,6 +38,7 @@ export default function SearchPage() {
     selectedJlpt,
     selectedType,
     searchResults,
+    pagination,
     selectedIndex,
     currentWord,
     isLoading,
@@ -56,10 +57,12 @@ export default function SearchPage() {
     handleSelectIndex,
     handleJlptChange,
     handleTypeChange,
+    handlePageChange,
   } = useDictionarySearch({
     initialQuery: initialCriteria.q,
     initialJlpt: initialCriteria.jlpt,
     initialType: initialCriteria.type,
+    initialPage: initialCriteria.page,
     onSyncUrlParams: syncUrlParams,
   });
 
@@ -85,6 +88,7 @@ export default function SearchPage() {
       handleSearch(parsed.q, {
         jlpt: parsed.jlpt,
         type: parsed.type,
+        page: parsed.page,
         skipUrlSync: true,
       });
     } else {
@@ -107,14 +111,20 @@ export default function SearchPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
         <section className="lg:col-span-8 flex flex-col space-y-space-lg">
-          {!isLoading && searchResults.length > 1 && (
-            <SearchResultsList
-              results={searchResults}
-              selectedIndex={selectedIndex}
-              onSelectIndex={handleSelectIndex}
-              searchTerm={searchTerm}
-            />
-          )}
+          {!isLoading &&
+            (searchResults.length > 1 ||
+              (searchResults.length === 1 && pagination.totalPages > 1)) && (
+              <SearchResultsList
+                results={searchResults}
+                selectedIndex={selectedIndex}
+                onSelectIndex={handleSelectIndex}
+                searchTerm={searchTerm}
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                totalItems={pagination.totalItems}
+                onPageChange={handlePageChange}
+              />
+            )}
           <WordCard
             word={currentWord}
             isLoading={isLoading || isDetailLoading}
@@ -130,8 +140,8 @@ export default function SearchPage() {
           <SidebarWidgets
             historyItems={historyItems}
             onSelectHistory={(term) => {
-              syncCriteriaState({ q: term, jlpt: 'all', type: 'all' });
-              handleSearch(term, { jlpt: 'all', type: 'all' });
+              syncCriteriaState({ q: term, jlpt: 'all', type: 'all', page: 0 });
+              handleSearch(term, { jlpt: 'all', type: 'all', page: 0 });
             }}
             onClearHistory={clearHistory}
             trendingKanji={trendingKanji}

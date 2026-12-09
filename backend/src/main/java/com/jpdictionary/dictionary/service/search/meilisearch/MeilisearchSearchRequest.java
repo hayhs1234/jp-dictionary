@@ -18,6 +18,7 @@ public class MeilisearchSearchRequest {
     private String q;
     private String filter;
     private List<String> sort;
+    private Integer offset;
     private Integer limit;
     private String matchingStrategy;
     private List<String> attributesToRetrieve;

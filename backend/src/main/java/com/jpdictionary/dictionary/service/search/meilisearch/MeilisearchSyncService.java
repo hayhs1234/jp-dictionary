@@ -94,9 +94,12 @@ public class MeilisearchSyncService {
                 .primaryMeaning(row.getPrimaryMeaning())
                 .formsText(row.getFormsText())
                 .readingsText(row.getReadingsText())
+                .formsKanaNorm(row.getFormsKanaNorm())
+                .readingsKanaNorm(row.getReadingsKanaNorm())
                 .romajiText(row.getRomajiText())
-                .meaningsText(row.getMeaningsText())
-                .meaningsAscii(row.getMeaningsAscii())
+                .meaningsViText(row.getMeaningsViText())
+                .meaningsViAscii(row.getMeaningsViAscii())
+                .meaningsEnText(row.getMeaningsEnText())
                 .build();
     }
 

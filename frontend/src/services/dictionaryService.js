@@ -568,11 +568,41 @@ function matchesWordType(word, type) {
   );
 }
 
+function normalizeWordPage(data, fallbackPage = 0, fallbackSize = 20) {
+  if (data && Array.isArray(data.items)) {
+    const size = Number.isFinite(data.size) && data.size > 0 ? data.size : fallbackSize;
+    const totalItems = Number.isFinite(data.totalItems) ? data.totalItems : data.items.length;
+    const totalPages = Number.isFinite(data.totalPages)
+      ? data.totalPages
+      : (totalItems > 0 ? Math.ceil(totalItems / size) : 0);
+    return {
+      items: data.items,
+      page: Number.isFinite(data.page) ? data.page : fallbackPage,
+      size,
+      totalItems,
+      totalPages,
+    };
+  }
+  if (Array.isArray(data)) {
+    const totalItems = data.length;
+    return {
+      items: data,
+      page: fallbackPage,
+      size: fallbackSize,
+      totalItems,
+      totalPages: totalItems > 0 ? Math.ceil(totalItems / fallbackSize) : 0,
+    };
+  }
+  return null;
+}
+
 // Fallback search algorithm
 function localSearch(params = {}) {
   const query = (params.q || '').trim().toLowerCase();
   const jlpt = params.jlpt;
   const type = params.type;
+  const page = Math.max(0, Number.parseInt(params.page ?? 0, 10) || 0);
+  const size = Math.max(1, Number.parseInt(params.size ?? 20, 10) || 20);
 
   let results = FALLBACK_WORDS;
 
@@ -595,7 +625,12 @@ function localSearch(params = {}) {
     results = results.filter((w) => matchesWordType(w, type));
   }
 
-  return results;
+  const totalItems = results.length;
+  const totalPages = totalItems > 0 ? Math.ceil(totalItems / size) : 0;
+  const offset = page * size;
+  const items = offset < totalItems ? results.slice(offset, offset + size) : [];
+
+  return { items, page, size, totalItems, totalPages };
 }
 
 function localSuggestions(query = '') {
@@ -624,24 +659,27 @@ export const dictionaryService = {
    * Search for vocabulary words matching query and filters
    */
   async search(params = {}, { throwOnError = false } = {}) {
+    const safePage = Math.max(0, Number.parseInt(params.page ?? 0, 10) || 0);
+    const safeSize = Math.max(1, Number.parseInt(params.size ?? 20, 10) || 20);
     try {
       const res = await axiosClient.get('/dictionary/search', {
         params,
         timeout: DICTIONARY_REQUEST_TIMEOUT_MS,
       });
       const data = res?.data !== undefined ? res.data : res;
-      if (Array.isArray(data)) {
-        return data;
+      const normalized = normalizeWordPage(data, safePage, safeSize);
+      if (normalized) {
+        return normalized;
       }
       if (throwOnError) {
         throw new Error('Phản hồi từ máy chủ tra cứu không hợp lệ.');
       }
-      return [];
+      return { items: [], page: safePage, size: safeSize, totalItems: 0, totalPages: 0 };
     } catch (err) {
       if (throwOnError) {
         throw err;
       }
-      return localSearch(params);
+      return localSearch({ ...params, page: safePage, size: safeSize });
     }
   },
 

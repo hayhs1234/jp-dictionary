@@ -13,6 +13,11 @@ function normalizeTypeParam(raw) {
   return VALID_WORD_TYPES.has(lower) ? lower : 'all';
 }
 
+function normalizePageParam(raw) {
+  const parsed = Number.parseInt(String(raw ?? '0'), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
 function toUrlSearchParams(input) {
   if (!input) return new URLSearchParams();
   if (input instanceof URLSearchParams) return input;
@@ -29,18 +34,21 @@ export function parseDictionarySearchParams(input) {
     q: rawQuery.trim(),
     jlpt: normalizeJlptParam(params.get('jlpt')),
     type: normalizeTypeParam(params.get('type')),
+    page: normalizePageParam(params.get('page')),
   };
 }
 
-export function buildDictionarySearchParams({ q = '', jlpt = 'all', type = 'all' } = {}) {
+export function buildDictionarySearchParams({ q = '', jlpt = 'all', type = 'all', page = 0 } = {}) {
   const params = {};
   const cleanQuery = typeof q === 'string' ? q.trim() : '';
   const cleanJlpt = normalizeJlptParam(jlpt);
   const cleanType = normalizeTypeParam(type);
+  const cleanPage = normalizePageParam(page);
 
   if (cleanQuery) params.q = cleanQuery;
   if (cleanJlpt !== 'all') params.jlpt = cleanJlpt;
   if (cleanType !== 'all') params.type = cleanType;
+  if (cleanPage > 0) params.page = String(cleanPage);
 
   return params;
 }
@@ -60,8 +68,8 @@ export function hasActiveDictionaryCriteria({ q = '', jlpt = 'all', type = 'all'
   );
 }
 
-export function serializeSearchKey({ q = '', jlpt = 'all', type = 'all' } = {}) {
+export function serializeSearchKey({ q = '', jlpt = 'all', type = 'all', page = 0 } = {}) {
   const cleanQuery = typeof q === 'string' ? q.trim() : '';
-  return `${cleanQuery}|${normalizeJlptParam(jlpt)}|${normalizeTypeParam(type)}`;
+  return `${cleanQuery}|${normalizeJlptParam(jlpt)}|${normalizeTypeParam(type)}|${normalizePageParam(page)}`;
 }
 

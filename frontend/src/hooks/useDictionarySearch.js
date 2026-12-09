@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import dictionaryService from '../services/dictionaryService.js';
+import dictionaryService, { formatDictionaryError } from '../services/dictionaryService.js';
 
 const STORAGE_KEY = 'jp_dict_history';
 
@@ -32,12 +32,19 @@ export default function useDictionarySearch({
   const [currentWord, setCurrentWord] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isDetailLoading, setIsDetailLoading] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [detailError, setDetailError] = useState('');
   const [trendingKanji, setTrendingKanji] = useState([]);
   const [historyItems, setHistoryItems] = useState(() => loadInitialHistory(defaultHistory));
 
   const detailCacheRef = useRef(new Map());
   const detailRequestSeqRef = useRef(0);
   const searchRequestSeqRef = useRef(0);
+  const lastSearchRef = useRef({
+    query: initialQuery,
+    jlpt: initialJlpt,
+    type: initialType,
+  });
 
   const saveHistory = useCallback((term, tag = null) => {
     if (!term || !term.trim()) return;
@@ -71,6 +78,7 @@ export default function useDictionarySearch({
 
   const loadWordDetail = useCallback(async (summaryItem) => {
     const seq = ++detailRequestSeqRef.current;
+    setDetailError('');
     if (!summaryItem) {
       setCurrentWord(null);
       setIsDetailLoading(false);
@@ -93,17 +101,21 @@ export default function useDictionarySearch({
 
     setIsDetailLoading(true);
     try {
-      const detail = await dictionaryService.getWordDetail(summaryItem.id);
+      const detail = await dictionaryService.getWordDetail(summaryItem.id, {
+        throwOnError: true,
+      });
       if (seq !== detailRequestSeqRef.current) return;
-      if (detail) {
-        detailCacheRef.current.set(summaryItem.id, detail);
-        setCurrentWord(detail);
-      } else {
-        setCurrentWord(summaryItem);
-      }
-    } catch {
+      detailCacheRef.current.set(summaryItem.id, detail);
+      setCurrentWord(detail);
+    } catch (err) {
       if (seq === detailRequestSeqRef.current) {
         setCurrentWord(summaryItem);
+        setDetailError(
+          formatDictionaryError(
+            err,
+            'Không thể tải đầy đủ chi tiết từ vựng. Đang hiển thị thông tin tóm tắt.'
+          )
+        );
       }
     } finally {
       if (seq === detailRequestSeqRef.current) {
@@ -118,18 +130,29 @@ export default function useDictionarySearch({
       const jlptToUse = filters.jlpt !== undefined ? filters.jlpt : selectedJlpt;
       const typeToUse = filters.type !== undefined ? filters.type : selectedType;
 
-      if (onSyncUrlParams) {
+      lastSearchRef.current = {
+        query: termToSearch,
+        jlpt: jlptToUse,
+        type: typeToUse,
+      };
+
+      if (onSyncUrlParams && !filters.skipUrlSync) {
         onSyncUrlParams(termToSearch, jlptToUse, typeToUse);
       }
 
       const searchSeq = ++searchRequestSeqRef.current;
+      setSearchError('');
+      setDetailError('');
       setIsLoading(true);
       try {
-        const results = await dictionaryService.search({
-          q: termToSearch,
-          jlpt: jlptToUse,
-          type: typeToUse,
-        });
+        const results = await dictionaryService.search(
+          {
+            q: termToSearch,
+            jlpt: jlptToUse,
+            type: typeToUse,
+          },
+          { throwOnError: true }
+        );
 
         if (searchSeq !== searchRequestSeqRef.current) return;
 
@@ -147,13 +170,14 @@ export default function useDictionarySearch({
           setCurrentWord(null);
           setIsDetailLoading(false);
         }
-      } catch {
+      } catch (err) {
         if (searchSeq === searchRequestSeqRef.current) {
           detailRequestSeqRef.current++;
           setSearchResults([]);
           setSelectedIndex(0);
           setCurrentWord(null);
           setIsDetailLoading(false);
+          setSearchError(formatDictionaryError(err));
         }
       } finally {
         if (searchSeq === searchRequestSeqRef.current) {
@@ -163,6 +187,38 @@ export default function useDictionarySearch({
     },
     [searchTerm, selectedJlpt, selectedType, saveHistory, loadWordDetail, onSyncUrlParams]
   );
+
+  const syncCriteriaState = useCallback(({ q = '', jlpt = 'all', type = 'all' } = {}) => {
+    setSearchTerm(q);
+    setSelectedJlpt(jlpt);
+    setSelectedType(type);
+    lastSearchRef.current = { query: q, jlpt, type };
+  }, []);
+
+  const clearResults = useCallback(() => {
+    searchRequestSeqRef.current++;
+    detailRequestSeqRef.current++;
+    setSearchResults([]);
+    setSelectedIndex(0);
+    setCurrentWord(null);
+    setSearchError('');
+    setDetailError('');
+    setIsLoading(false);
+    setIsDetailLoading(false);
+  }, []);
+
+  const retrySearch = useCallback(() => {
+    const { query, jlpt, type } = lastSearchRef.current;
+    return handleSearch(query, { jlpt, type });
+  }, [handleSearch]);
+
+  const retryWordDetail = useCallback(() => {
+    const selected = searchResults[selectedIndex] || currentWord;
+    if (selected) {
+      return loadWordDetail(selected);
+    }
+    return retrySearch();
+  }, [searchResults, selectedIndex, currentWord, loadWordDetail, retrySearch]);
 
   const handleSelectIndex = useCallback(
     (index) => {
@@ -202,11 +258,17 @@ export default function useDictionarySearch({
     currentWord,
     isLoading,
     isDetailLoading,
+    searchError,
+    detailError,
     trendingKanji,
     setTrendingKanji,
     historyItems,
     clearHistory,
     handleSearch,
+    syncCriteriaState,
+    clearResults,
+    retrySearch,
+    retryWordDetail,
     handleSelectIndex,
     handleJlptChange,
     handleTypeChange,

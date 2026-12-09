@@ -3,9 +3,21 @@ import Icon from '../common/Icon.jsx';
 import KanjiCard from './KanjiCard.jsx';
 import AddToFlashcardControl from './AddToFlashcardControl.jsx';
 import { extractUniqueKanji } from '../../utils/kanjiStrokeLoader.js';
+import {
+  looksLikeSentenceQuery,
+  buildTranslateBridgePath,
+} from '../../utils/dictionaryQueryHelpers.js';
 import { speakJapanese } from '../../utils/speech.js';
 
-export default function WordCard({ word, isLoading = false, searchQuery = '' }) {
+export default function WordCard({
+  word,
+  isLoading = false,
+  searchQuery = '',
+  error = '',
+  detailError = '',
+  onRetry = null,
+  onRetryDetail = null,
+}) {
 
   const handleSpeak = (text) => {
     speakJapanese(text);
@@ -38,9 +50,41 @@ export default function WordCard({ word, isLoading = false, searchQuery = '' }) 
     );
   }
 
-  // 2. Empty / Not Found State
+  // 2. Connection / API Error State
+  if (!word && error) {
+    return (
+      <article className="bg-surface-container-lowest border border-error/30 rounded-xl p-space-xl shadow-sm text-center space-y-space-md">
+        <div className="w-16 h-16 mx-auto rounded-full bg-error-container/40 flex items-center justify-center text-error">
+          <Icon name="cloud_off" className="text-3xl" />
+        </div>
+        <div className="space-y-1">
+          <h2 className="text-headline-sm font-headline-sm text-on-surface font-bold">
+            Không thể kết nối máy chủ từ điển
+          </h2>
+          <p className="text-body-md text-on-surface-variant max-w-md mx-auto">
+            {error}
+          </p>
+        </div>
+        {typeof onRetry === 'function' && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary text-label-md font-semibold transition-colors cursor-pointer"
+            >
+              <Icon name="refresh" className="text-lg" />
+              <span>Thử lại</span>
+            </button>
+          </div>
+        )}
+      </article>
+    );
+  }
+
+  // 3. Empty / Not Found State
   if (!word) {
     const queryKanji = extractUniqueKanji(searchQuery);
+    const isSentenceLike = looksLikeSentenceQuery(searchQuery);
     return (
       <article className="bg-surface-container-lowest border border-surface-container-high rounded-xl p-space-xl shadow-sm text-center space-y-space-md">
         <div className="w-16 h-16 mx-auto rounded-full bg-surface-container-high flex items-center justify-center text-outline">
@@ -51,11 +95,22 @@ export default function WordCard({ word, isLoading = false, searchQuery = '' }) 
             Không tìm thấy từ vựng phù hợp
           </h2>
           <p className="text-body-md text-on-surface-variant max-w-md mx-auto">
-            Vui lòng kiểm tra lại chính tả hoặc thử tìm kiếm bằng chữ Hán, Hiragana, Romaji hoặc nghĩa tiếng Việt.
+            {isSentenceLike
+              ? 'Ô tra từ điển hiện chỉ tìm từng từ đơn. Bạn có thể chuyển câu vừa nhập sang trang Dịch câu & Đoạn văn.'
+              : 'Vui lòng kiểm tra lại chính tả hoặc thử tìm kiếm bằng chữ Hán, Hiragana, Romaji hoặc nghĩa tiếng Việt.'}
           </p>
         </div>
-        {queryKanji.length > 0 && (
+        {(isSentenceLike || queryKanji.length > 0) && (
           <div className="pt-2 flex flex-wrap justify-center gap-2">
+            {isSentenceLike && (
+              <Link
+                to={buildTranslateBridgePath(searchQuery)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary hover:bg-secondary/90 text-on-secondary text-label-md font-semibold transition-colors"
+              >
+                <Icon name="g_translate" className="text-lg" />
+                <span>Dịch câu này tại trang Dịch câu &amp; Đoạn văn</span>
+              </Link>
+            )}
             {queryKanji.map((ch) => (
               <Link
                 key={ch}
@@ -91,6 +146,25 @@ export default function WordCard({ word, isLoading = false, searchQuery = '' }) 
 
   return (
     <article className="bg-surface-container-lowest border border-surface-container-high rounded-xl p-space-lg shadow-sm relative">
+      {detailError && (
+        <div className="mb-space-md px-space-md py-2.5 rounded-lg bg-error-container/30 border border-error/30 text-error text-body-sm flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Icon name="warning" className="text-base shrink-0" />
+            <span>{detailError}</span>
+          </div>
+          {typeof (onRetryDetail || onRetry) === 'function' && (
+            <button
+              type="button"
+              onClick={onRetryDetail || onRetry}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-container-lowest border border-error/30 text-error font-semibold hover:bg-error-container/40 transition-colors cursor-pointer"
+            >
+              <Icon name="refresh" className="text-sm" />
+              <span>Tải lại chi tiết</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Subtle Japanese Watermark Kanji in Corner */}
       <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none select-none">
         <div className="absolute -right-6 -bottom-8 opacity-5 font-kanji-headline text-[130px] text-on-surface">

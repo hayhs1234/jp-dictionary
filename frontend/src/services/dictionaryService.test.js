@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import axiosClient from './api/axiosClient.js';
-import dictionaryService from './dictionaryService.js';
+import dictionaryService, { formatDictionaryError } from './dictionaryService.js';
 
 describe('Frontend dictionaryService unit tests', () => {
   test('search returns matching fallback words when query matches', async () => {
@@ -123,6 +123,87 @@ describe('Frontend dictionaryService unit tests', () => {
     } finally {
       axiosClient.get = originalGet;
     }
+  });
+
+  test('search with throwOnError rethrows API errors instead of returning fallback words', async () => {
+    const originalGet = axiosClient.get;
+    try {
+      let capturedConfig = null;
+      axiosClient.get = async (_url, config) => {
+        capturedConfig = config;
+        const err = new Error('Network Error');
+        throw err;
+      };
+
+      await assert.rejects(
+        () => dictionaryService.search({ q: '食べる' }, { throwOnError: true }),
+        (err) => err instanceof Error && err.message === 'Network Error'
+      );
+      assert.equal(capturedConfig?.timeout, 10000);
+      assert.deepEqual(capturedConfig?.params, { q: '食べる' });
+    } finally {
+      axiosClient.get = originalGet;
+    }
+  });
+
+  test('getSuggestions with throwOnError rethrows API errors and passes timeout', async () => {
+    const originalGet = axiosClient.get;
+    try {
+      let capturedConfig = null;
+      axiosClient.get = async (url, config) => {
+        assert.equal(url, '/dictionary/suggest');
+        capturedConfig = config;
+        throw { response: { status: 500, data: { message: 'Lỗi máy chủ tìm kiếm' } } };
+      };
+
+      await assert.rejects(
+        () => dictionaryService.getSuggestions('たべ', { throwOnError: true }),
+        (err) => err?.response?.status === 500
+      );
+      assert.equal(capturedConfig?.timeout, 10000);
+      assert.deepEqual(capturedConfig?.params, { q: 'たべ' });
+    } finally {
+      axiosClient.get = originalGet;
+    }
+  });
+
+  test('getWordDetail with throwOnError rethrows API errors and rejects missing kanji payload', async () => {
+    const originalGet = axiosClient.get;
+    try {
+      axiosClient.get = async (_url, config) => {
+        assert.equal(config?.timeout, 10000);
+        throw { code: 'ECONNABORTED', message: 'timeout of 10000ms exceeded' };
+      };
+
+      await assert.rejects(
+        () => dictionaryService.getWordDetail(1, { throwOnError: true }),
+        (err) => err?.code === 'ECONNABORTED'
+      );
+
+      axiosClient.get = async () => ({ data: null });
+      await assert.rejects(
+        () => dictionaryService.getWordDetail(1, { throwOnError: true }),
+        /Invalid word detail response/
+      );
+    } finally {
+      axiosClient.get = originalGet;
+    }
+  });
+
+  test('formatDictionaryError formats timeout, network, backend, and default errors', () => {
+    assert.match(
+      formatDictionaryError({ code: 'ECONNABORTED', message: 'timeout of 10000ms exceeded' }),
+      /quá thời gian/i
+    );
+    assert.match(
+      formatDictionaryError(new Error('Network Error')),
+      /Không thể kết nối/i
+    );
+    assert.equal(
+      formatDictionaryError({ response: { status: 500, data: { message: 'Dịch vụ tạm ngưng' } } }),
+      'Dịch vụ tạm ngưng'
+    );
+    assert.equal(formatDictionaryError(null, 'Lỗi mặc định'), 'Lỗi mặc định');
   });
 });
 

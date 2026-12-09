@@ -1,4 +1,27 @@
 import axiosClient from './api/axiosClient.js';
+import { extractApiError } from './authService.js';
+
+const DICTIONARY_REQUEST_TIMEOUT_MS = 10000;
+
+export function formatDictionaryError(
+  error,
+  fallback = 'Không thể kết nối tới máy chủ từ điển. Vui lòng thử lại.'
+) {
+  if (!error) {
+    return fallback;
+  }
+
+  const message = String(error.message || '').toLowerCase();
+  if (error.code === 'ECONNABORTED' || message.includes('timeout')) {
+    return 'Yêu cầu tra cứu quá thời gian chờ. Vui lòng thử lại.';
+  }
+
+  if (!error.response) {
+    return 'Không thể kết nối tới máy chủ từ điển. Vui lòng kiểm tra kết nối mạng hoặc thử lại sau.';
+  }
+
+  return extractApiError(error, fallback);
+}
 
 // Comprehensive offline fallback vocabulary database
 const FALLBACK_WORDS = [
@@ -600,15 +623,24 @@ export const dictionaryService = {
   /**
    * Search for vocabulary words matching query and filters
    */
-  async search(params = {}) {
+  async search(params = {}, { throwOnError = false } = {}) {
     try {
-      const res = await axiosClient.get('/dictionary/search', { params });
+      const res = await axiosClient.get('/dictionary/search', {
+        params,
+        timeout: DICTIONARY_REQUEST_TIMEOUT_MS,
+      });
       const data = res?.data !== undefined ? res.data : res;
       if (Array.isArray(data)) {
         return data;
       }
+      if (throwOnError) {
+        throw new Error('Phản hồi từ máy chủ tra cứu không hợp lệ.');
+      }
       return [];
-    } catch {
+    } catch (err) {
+      if (throwOnError) {
+        throw err;
+      }
       return localSearch(params);
     }
   },
@@ -616,16 +648,25 @@ export const dictionaryService = {
   /**
    * Get suggestions for search autocomplete
    */
-  async getSuggestions(query = '') {
+  async getSuggestions(query = '', { throwOnError = false } = {}) {
     if (!query.trim()) return [];
     try {
-      const res = await axiosClient.get('/dictionary/suggest', { params: { q: query } });
+      const res = await axiosClient.get('/dictionary/suggest', {
+        params: { q: query },
+        timeout: DICTIONARY_REQUEST_TIMEOUT_MS,
+      });
       const data = res?.data !== undefined ? res.data : res;
       if (Array.isArray(data)) {
         return data;
       }
+      if (throwOnError) {
+        throw new Error('Phản hồi gợi ý không hợp lệ.');
+      }
       return [];
-    } catch {
+    } catch (err) {
+      if (throwOnError) {
+        throw err;
+      }
       return localSuggestions(query);
     }
   },
@@ -633,15 +674,23 @@ export const dictionaryService = {
   /**
    * Get detail of a specific word by ID
    */
-  async getWordDetail(id) {
+  async getWordDetail(id, { throwOnError = false } = {}) {
     try {
-      const res = await axiosClient.get(`/dictionary/words/${id}`);
+      const res = await axiosClient.get(`/dictionary/words/${id}`, {
+        timeout: DICTIONARY_REQUEST_TIMEOUT_MS,
+      });
       const data = res?.data !== undefined ? res.data : res;
       if (data && data.kanji) {
         return data;
       }
+      if (throwOnError) {
+        throw new Error('Invalid word detail response');
+      }
       return FALLBACK_WORDS.find((w) => w.id === Number(id)) || null;
-    } catch {
+    } catch (err) {
+      if (throwOnError) {
+        throw err;
+      }
       return FALLBACK_WORDS.find((w) => w.id === Number(id)) || null;
     }
   },

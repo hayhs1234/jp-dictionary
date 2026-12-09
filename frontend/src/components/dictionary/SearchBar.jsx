@@ -1,9 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import * as wanakana from 'wanakana';
 import Icon from '../common/Icon.jsx';
 import DictionaryModeTabs from './DictionaryModeTabs.jsx';
 import VirtualKeyboard from './VirtualKeyboard.jsx';
-import dictionaryService from '../../services/dictionaryService.js';
+import dictionaryService, { formatDictionaryError } from '../../services/dictionaryService.js';
+import {
+  looksLikeSentenceQuery,
+  buildTranslateBridgePath,
+} from '../../utils/dictionaryQueryHelpers.js';
 
 export default function SearchBar({
   searchTerm = '',
@@ -18,10 +23,13 @@ export default function SearchBar({
   const [imeMode, setImeMode] = useState('romaji'); // 'romaji' | 'kana' | 'kanji'
   const [localInput, setLocalInput] = useState(searchTerm);
   const [suggestions, setSuggestions] = useState([]);
+  const [suggestionError, setSuggestionError] = useState('');
   const [showDropdown, setShowDropdown] = useState(false);
   const [showVirtualKeyboard, setShowVirtualKeyboard] = useState(false);
   const dropdownRef = useRef(null);
   const inputRef = useRef(null);
+  const suggestSeqRef = useRef(0);
+  const isInputFocusedRef = useRef(false);
 
   useEffect(() => {
     setLocalInput(searchTerm);
@@ -30,16 +38,27 @@ export default function SearchBar({
   // Debounced autocomplete suggestions fetch
   useEffect(() => {
     const trimmed = localInput.trim();
+    const seq = ++suggestSeqRef.current;
     if (!trimmed || trimmed.length < 1) {
       setSuggestions([]);
+      setSuggestionError('');
       setShowDropdown(false);
       return;
     }
 
     const timer = setTimeout(async () => {
-      const items = await dictionaryService.getSuggestions(trimmed);
-      setSuggestions(items);
-      setShowDropdown(items.length > 0);
+      try {
+        const items = await dictionaryService.getSuggestions(trimmed, { throwOnError: true });
+        if (seq !== suggestSeqRef.current) return;
+        setSuggestionError('');
+        setSuggestions(items);
+        setShowDropdown(items.length > 0 && isInputFocusedRef.current);
+      } catch (err) {
+        if (seq !== suggestSeqRef.current) return;
+        setSuggestions([]);
+        setSuggestionError(formatDictionaryError(err, 'Không thể tải gợi ý lúc này.'));
+        setShowDropdown(isInputFocusedRef.current);
+      }
     }, 250);
 
     return () => clearTimeout(timer);
@@ -49,6 +68,7 @@ export default function SearchBar({
   useEffect(() => {
     function handleClickOutside(event) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        isInputFocusedRef.current = false;
         setShowDropdown(false);
       }
     }
@@ -99,8 +119,10 @@ export default function SearchBar({
   };
 
   const handleClear = () => {
+    suggestSeqRef.current++;
     setLocalInput('');
     setSuggestions([]);
+    setSuggestionError('');
     setShowDropdown(false);
     if (onSearchChange) {
       onSearchChange('');
@@ -112,6 +134,8 @@ export default function SearchBar({
 
   const handleSubmit = (e) => {
     if (e) e.preventDefault();
+    suggestSeqRef.current++;
+    setSuggestionError('');
     setShowDropdown(false);
     if (onSearchSubmit) {
       onSearchSubmit(localInput, { jlpt: selectedJlpt, type: selectedType });
@@ -119,7 +143,9 @@ export default function SearchBar({
   };
 
   const handleSelectSuggestion = (item) => {
+    suggestSeqRef.current++;
     setLocalInput(item.term);
+    setSuggestionError('');
     setShowDropdown(false);
     if (onSearchChange) {
       onSearchChange(item.term);
@@ -130,6 +156,7 @@ export default function SearchBar({
   };
 
   const handleVirtualCharClick = (char) => {
+    isInputFocusedRef.current = true;
     const nextVal = (localInput || '') + char;
     setLocalInput(nextVal);
     if (onSearchChange) onSearchChange(nextVal);
@@ -137,6 +164,7 @@ export default function SearchBar({
   };
 
   const handleVirtualBackspace = () => {
+    isInputFocusedRef.current = true;
     if (localInput && localInput.length > 0) {
       const nextVal = localInput.slice(0, -1);
       setLocalInput(nextVal);
@@ -146,7 +174,11 @@ export default function SearchBar({
   };
 
   const handleVirtualClear = () => {
+    suggestSeqRef.current++;
     setLocalInput('');
+    setSuggestions([]);
+    setSuggestionError('');
+    setShowDropdown(false);
     if (onSearchChange) onSearchChange('');
     if (inputRef.current) inputRef.current.focus();
   };
@@ -224,22 +256,22 @@ export default function SearchBar({
             type="text"
             value={localInput}
             onChange={handleInputChange}
-            onFocus={() => suggestions.length > 0 && setShowDropdown(true)}
+            onFocus={() => {
+              isInputFocusedRef.current = true;
+              if (suggestions.length > 0 || suggestionError) {
+                setShowDropdown(true);
+              }
+            }}
             placeholder={
               imeMode === 'kana'
                 ? 'Đang bật bộ gõ かな (gõ "taberu" sẽ thành "たべる")...'
-                : 'Nhập từ vựng, kanji, mẫu ngữ pháp hoặc câu cần tra...'
+                : 'Nhập từ vựng tiếng Nhật (Kanji, Kana, Romaji) hoặc nghĩa tiếng Việt...'
             }
-            className="w-full pl-12 pr-32 py-3.5 bg-surface-container-lowest border border-outline-variant focus:border-primary-container focus:ring-2 focus:ring-primary-container/20 rounded-xl text-headline-sm font-headline-sm text-on-surface placeholder:text-on-surface-variant/50 placeholder:text-body-md transition-all shadow-sm"
+            className={`w-full pl-12 ${
+              localInput ? 'pr-36' : 'pr-28'
+            } py-3.5 bg-surface-container-lowest border border-outline-variant focus:border-primary-container focus:ring-2 focus:ring-primary-container/20 rounded-xl text-headline-sm font-headline-sm text-on-surface placeholder:text-on-surface-variant/50 placeholder:text-body-md transition-all shadow-sm`}
           />
           <div className="absolute right-3 flex items-center space-x-1">
-            <button
-              type="button"
-              className="p-2 text-on-surface-variant hover:text-primary hover:bg-surface-container rounded-full transition-colors"
-              title="Nhận diện giọng nói (Tính năng tương lai)"
-            >
-              <Icon name="mic" className="text-xl" />
-            </button>
             {localInput && (
               <button
                 type="button"
@@ -267,51 +299,76 @@ export default function SearchBar({
           </div>
 
           {/* Autocomplete Suggestions Floating Dropdown */}
-          {showDropdown && suggestions.length > 0 && (
+          {showDropdown && (suggestions.length > 0 || suggestionError) && (
             <div className="absolute top-full left-0 right-0 mt-1.5 bg-surface-container-lowest border border-surface-container-high rounded-xl shadow-xl z-30 overflow-hidden divide-y divide-surface-container-high/60">
-              <div className="px-4 py-2 text-xs font-semibold text-outline bg-surface-container-low flex items-center justify-between">
-                <span>Gợi ý từ vựng phù hợp</span>
-                <span className="text-[11px] font-normal text-on-surface-variant">
-                  Nhấn Enter hoặc chọn từ
-                </span>
-              </div>
-              <div className="max-h-72 overflow-y-auto">
-                {suggestions.map((item) => (
-                  <button
-                    key={`${item.id}-${item.term}`}
-                    type="button"
-                    onClick={() => handleSelectSuggestion(item)}
-                    className="w-full text-left px-4 py-3 hover:bg-surface-container flex items-center justify-between gap-space-md transition-colors"
-                  >
-                    <div className="flex items-center space-x-3">
-                      <span className="font-kanji-headline text-lg font-bold text-primary">
-                        {item.term}
-                      </span>
-                      {item.reading && item.reading !== item.term && (
-                        <span className="text-body-sm font-medium text-on-surface-variant">
-                          【{item.reading}】
-                        </span>
-                      )}
-                      {item.romaji && (
-                        <span className="text-label-sm text-outline italic">({item.romaji})</span>
-                      )}
-                    </div>
-                    <div className="flex items-center space-x-2 shrink-0">
-                      <span className="text-body-sm text-on-surface line-clamp-1 max-w-[220px]">
-                        {item.meaning}
-                      </span>
-                      {item.jlpt && (
-                        <span className="px-2 py-0.5 rounded text-xs font-bold bg-surface-container-highest text-primary">
-                          {item.jlpt}
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                ))}
-              </div>
+              {suggestionError ? (
+                <div className="px-4 py-3 text-body-sm text-error flex items-center gap-2 bg-error-container/20">
+                  <Icon name="cloud_off" className="text-base shrink-0" />
+                  <span>{suggestionError}</span>
+                </div>
+              ) : (
+                <>
+                  <div className="px-4 py-2 text-xs font-semibold text-outline bg-surface-container-low flex items-center justify-between">
+                    <span>Gợi ý từ vựng phù hợp</span>
+                    <span className="text-[11px] font-normal text-on-surface-variant">
+                      Nhấn Enter hoặc chọn từ
+                    </span>
+                  </div>
+                  <div className="max-h-72 overflow-y-auto">
+                    {suggestions.map((item) => (
+                      <button
+                        key={`${item.id}-${item.term}`}
+                        type="button"
+                        onClick={() => handleSelectSuggestion(item)}
+                        className="w-full text-left px-4 py-3 hover:bg-surface-container flex items-center justify-between gap-space-md transition-colors"
+                      >
+                        <div className="flex items-center space-x-3">
+                          <span className="font-kanji-headline text-lg font-bold text-primary">
+                            {item.term}
+                          </span>
+                          {item.reading && item.reading !== item.term && (
+                            <span className="text-body-sm font-medium text-on-surface-variant">
+                              【{item.reading}】
+                            </span>
+                          )}
+                          {item.romaji && (
+                            <span className="text-label-sm text-outline italic">({item.romaji})</span>
+                          )}
+                        </div>
+                        <div className="flex items-center space-x-2 shrink-0">
+                          <span className="text-body-sm text-on-surface line-clamp-1 max-w-[220px]">
+                            {item.meaning}
+                          </span>
+                          {item.jlpt && (
+                            <span className="px-2 py-0.5 rounded text-xs font-bold bg-surface-container-highest text-primary">
+                              {item.jlpt}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </form>
+
+        {looksLikeSentenceQuery(localInput) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-secondary-fixed/40 border border-secondary/30 text-body-sm">
+            <span className="text-on-surface-variant flex items-center gap-1.5">
+              <Icon name="g_translate" className="text-base text-secondary shrink-0" />
+              <span>Có vẻ bạn đang nhập cả câu? Công cụ tra từ chỉ tìm từ đơn.</span>
+            </span>
+            <Link
+              to={buildTranslateBridgePath(localInput)}
+              className="inline-flex items-center gap-1 font-semibold text-primary hover:underline shrink-0"
+            >
+              <span>Dịch câu &amp; tách từng từ</span>
+              <Icon name="arrow_forward" className="text-sm" />
+            </Link>
+          </div>
+        )}
 
         {/* Collapsible Virtual Keyboard */}
         <VirtualKeyboard

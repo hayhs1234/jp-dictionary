@@ -55,12 +55,29 @@ export default function useTranslation() {
   }, []);
 
   const translate = useCallback(
-    async (overrideText) => {
+    async (overrideText, overrideOptions = {}) => {
       const textToTranslate = typeof overrideText === 'string' ? overrideText : inputText;
       const trimmed = textToTranslate.trim();
       if (!trimmed) {
         setError('Vui lòng nhập câu hoặc đoạn văn cần dịch.');
         return null;
+      }
+
+      const hasOverrideSource =
+        overrideOptions?.sourceLang === 'ja' || overrideOptions?.sourceLang === 'vi';
+      const effectiveSource = hasOverrideSource ? overrideOptions.sourceLang : sourceLang;
+      const effectiveTarget =
+        overrideOptions?.targetLang === 'ja' || overrideOptions?.targetLang === 'vi'
+          ? overrideOptions.targetLang
+          : hasOverrideSource
+            ? effectiveSource === 'ja'
+              ? 'vi'
+              : 'ja'
+            : targetLang;
+
+      if (hasOverrideSource) {
+        setSourceLang(effectiveSource);
+        setTargetLang(effectiveTarget);
       }
 
       setIsLoading(true);
@@ -70,16 +87,16 @@ export default function useTranslation() {
       try {
         const data = await translationService.translate({
           text: trimmed,
-          sourceLang,
-          targetLang,
+          sourceLang: effectiveSource,
+          targetLang: effectiveTarget,
           tone: 'default',
           includeAnalysis: true,
         });
         setResult(data);
         pushHistory({
           id: `${Date.now()}`,
-          sourceLang,
-          targetLang,
+          sourceLang: effectiveSource,
+          targetLang: effectiveTarget,
           sourceText: trimmed,
           translatedText: data.translatedText,
           createdAt: new Date().toISOString(),

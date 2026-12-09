@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Icon from '../components/common/Icon.jsx';
 import DictionaryModeTabs from '../components/dictionary/DictionaryModeTabs.jsx';
 import BilingualSentenceView from '../components/translation/BilingualSentenceView.jsx';
@@ -6,6 +7,7 @@ import ParticlesAnalysisBox from '../components/translation/ParticlesAnalysisBox
 import TokenLookupDrawer from '../components/translation/TokenLookupDrawer.jsx';
 import useTranslation from '../hooks/useTranslation.js';
 import { MAX_TRANSLATE_LENGTH } from '../services/translationService.js';
+import { detectTranslateSourceLang } from '../utils/dictionaryQueryHelpers.js';
 import { speakJapanese } from '../utils/speech.js';
 
 const SAMPLE_PARAGRAPHS = [
@@ -53,6 +55,33 @@ export default function TranslatePage() {
 
   const [copied, setCopied] = useState(false);
   const [speechRate, setSpeechRate] = useState(0.85);
+  const [searchParams] = useSearchParams();
+  const lastAutoTranslatedKeyRef = useRef('');
+
+  useEffect(() => {
+    const rawText = searchParams.get('text') || '';
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      return;
+    }
+
+    const rawSl = searchParams.get('sl');
+    const resolvedSource =
+      rawSl === 'ja' || rawSl === 'vi' ? rawSl : detectTranslateSourceLang(trimmed);
+    const resolvedTarget = resolvedSource === 'ja' ? 'vi' : 'ja';
+    const bridgeKey = `${resolvedSource}|${trimmed}`;
+
+    if (lastAutoTranslatedKeyRef.current === bridgeKey) {
+      return;
+    }
+
+    lastAutoTranslatedKeyRef.current = bridgeKey;
+    setInputText(trimmed);
+    translate(trimmed, {
+      sourceLang: resolvedSource,
+      targetLang: resolvedTarget,
+    });
+  }, [searchParams, setInputText, translate]);
 
   const handleSubmit = (event) => {
     event.preventDefault();

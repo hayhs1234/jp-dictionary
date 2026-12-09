@@ -6,6 +6,7 @@ import com.jpdictionary.dictionary.dto.KanjiPageDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.SynonymDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
+import com.jpdictionary.dictionary.dto.WordPageDto;
 import com.jpdictionary.dictionary.dto.WordSummaryDto;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
 import com.jpdictionary.dictionary.entity.DictionaryForm;
@@ -46,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -89,10 +91,14 @@ class DictionaryServiceTest {
         );
     }
 
+    private List<WordSummaryDto> searchItems(String query, String jlpt, String type) {
+        return dictionaryService.search(query, jlpt, type, 0, 20).getItems();
+    }
+
     @Test
     @DisplayName("Should return empty list when search term and filters are empty")
     void testSearchEmptyReturnsEmptyList() {
-        List<WordSummaryDto> results = dictionaryService.search("", null, null);
+        List<WordSummaryDto> results = searchItems("", null, null);
         assertNotNull(results);
         assertTrue(results.isEmpty());
     }
@@ -103,11 +109,11 @@ class DictionaryServiceTest {
         DictionaryEntry entry = createMockWord(
                 1L, "食べる", "たべる", "taberu", "v1 (Động từ nhóm 2)", "ăn, dùng bữa", (byte) 5);
 
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べる")), isNull(), isNull(), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べる")), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(List.of(1L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
 
-        List<WordSummaryDto> results = dictionaryService.search("食べる", null, null);
+        List<WordSummaryDto> results = searchItems("食べる", null, null);
         assertNotNull(results);
         assertEquals(1, results.size());
         WordSummaryDto word = results.get(0);
@@ -151,11 +157,11 @@ class DictionaryServiceTest {
                         .meaning("dịch sang ngôn ngữ khác").build());
         entry.getSenses().add(sense3);
 
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("直す")), isNull(), isNull(), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("直す")), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(List.of(18L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
 
-        List<WordSummaryDto> summaryResults = dictionaryService.search("直す", null, null);
+        List<WordSummaryDto> summaryResults = searchItems("直す", null, null);
         assertEquals(1, summaryResults.size());
         assertEquals(3, summaryResults.get(0).getSenseCount());
         assertEquals("sửa chữa", summaryResults.get(0).getPrimaryMeaning());
@@ -179,23 +185,23 @@ class DictionaryServiceTest {
         DictionaryEntry entry = createMockWord(
                 1L, "食べる", "たべる", "taberu", "v1 (Động từ nhóm 2)", "ăn, dùng bữa", (byte) 5);
 
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べた")), isNull(), isNull(), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べた")), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(Collections.emptyList());
         when(entryRepository.findExactMatchIdsByTerms(
                 org.mockito.ArgumentMatchers.<Collection<String>>argThat(
                         terms -> terms != null && terms.contains("食べる")),
-                isNull(), isNull(), anyInt()))
+                eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(List.of(1L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
 
-        List<WordSummaryDto> results = dictionaryService.search("食べた", null, null);
+        List<WordSummaryDto> results = searchItems("食べた", null, null);
         assertNotNull(results);
         assertFalse(results.isEmpty());
         assertEquals("食べる", results.get(0).getKanji());
         assertEquals("たべる", results.get(0).getHiragana());
 
         verify(entryRepository, times(2))
-                .findExactMatchIdsByTerms(anyCollection(), isNull(), isNull(), anyInt());
+                .findExactMatchIdsByTerms(anyCollection(), eq(false), isNull(), isNull(), anyInt());
     }
 
     @Test
@@ -208,58 +214,155 @@ class DictionaryServiceTest {
         DictionaryEntry fulltextEntry = createMockWord(
                 20L, "旅行", "りょこう", "ryokou", "n, vs", "du lịch", (byte) 4);
 
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("行き")), isNull(), isNull(), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("行き")), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(List.of(30L));
-        when(searchIndexRepository.findPrefixMatchIds(eq("行き%"), isNull(), isNull(), anyInt()))
+        when(searchIndexRepository.findPrefixMatchIds(eq("行き%"), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(List.of(10L));
-        when(searchIndexRepository.findFulltextMatchIds(eq("+行き"), eq("+行き"), isNull(), isNull(), anyInt()))
+        when(searchIndexRepository.findFulltextMatchIds(
+                eq("+行き"), eq("+行き"), eq("+行き"), isNull(), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(List.of(20L));
         when(entryRepository.findAllByIdIn(anyCollection()))
                 .thenReturn(List.of(prefixEntry, fulltextEntry, exactEntry));
 
-        List<WordSummaryDto> results = dictionaryService.search("行き", null, null);
+        List<WordSummaryDto> results = searchItems("行き", null, null);
         assertEquals(List.of(30L, 10L, 20L), results.stream().map(WordSummaryDto::getId).toList());
     }
 
     @Test
-    @DisplayName("Should use single-character LIKE fallback on search index when query length is 1")
+    @DisplayName("Should use single-character JP lookup before meaning fallback when query length is 1")
     void testSearchSingleCharacterUsesLikeFallbackInsteadOfNgramFulltext() {
         DictionaryEntry entry = createMockWord(
                 50L, "日本", "にほん", "nihon", "n", "Nhật Bản", (byte) 5);
 
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("本")), isNull(), isNull(), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("本")), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(Collections.emptyList());
-        when(searchIndexRepository.findPrefixMatchIds(eq("本%"), isNull(), isNull(), anyInt()))
+        when(searchIndexRepository.findPrefixMatchIds(eq("本%"), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(Collections.emptyList());
-        when(searchIndexRepository.findSingleCharSubstringIds(eq("%本%"), isNull(), isNull(), anyInt()))
+        when(searchIndexRepository.findSingleCharJpIds(eq("%本%"), isNull(), isNull(), anyInt()))
                 .thenReturn(List.of(50L));
+        when(searchIndexRepository.findSingleCharMeaningIds(
+                eq("%本%"), eq("%本%"), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
 
-        List<WordSummaryDto> results = dictionaryService.search("本", null, null);
+        List<WordSummaryDto> results = searchItems("本", null, null);
         assertEquals(1, results.size());
         assertEquals(50L, results.get(0).getId());
         verify(searchIndexRepository, never())
-                .findFulltextMatchIds(anyString(), anyString(), isNull(), isNull(), anyInt());
+                .findFulltextMatchIds(
+                        anyString(), anyString(), anyString(), any(), anyBoolean(), isNull(), isNull(), anyInt());
     }
 
     @Test
-    @DisplayName("Should normalize Vietnamese query without diacritics for FULLTEXT ngram search")
+    @DisplayName("Should restrict 1-char ASCII queries to Romaji without scanning meanings")
+    void testSearchSingleCharAsciiOnlyQueriesRomaji() {
+        DictionaryEntry entry = createMockWord(
+                60L, "会う", "あう", "au", "v5u", "gặp gỡ", (byte) 5);
+
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("a")), eq(true), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(searchIndexRepository.findPrefixMatchIds(eq("a%"), eq(true), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(searchIndexRepository.findSingleCharRomajiIds(eq("a%"), eq("%a%"), isNull(), isNull(), anyInt()))
+                .thenReturn(List.of(60L));
+        when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
+
+        List<WordSummaryDto> results = searchItems("a", null, null);
+        assertEquals(1, results.size());
+        assertEquals(60L, results.get(0).getId());
+        verify(searchIndexRepository, never())
+                .findSingleCharMeaningIds(anyString(), anyString(), any(), any(), anyInt());
+        verify(searchIndexRepository, never())
+                .findSingleCharJpIds(anyString(), any(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("Should disable Romaji and prioritize exact Vietnamese gloss tier for 'ăn' and 'ăn uống'")
+    void testSearchVietnameseWithDiacriticsDisablesRomajiAndUsesGlossTier() {
+        DictionaryEntry taberu = createMockWord(
+                1L, "食べる", "たべる", "taberu", "v1", "ăn, dùng bữa", (byte) 5);
+
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("ăn")), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(searchIndexRepository.findPrefixMatchIds(eq("ăn%"), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(searchIndexRepository.findVietnameseMeaningMatchIds(
+                eq("% ăn %"), eq("% an %"), eq("ăn%"), isNull(), isNull(), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(List.of(1L));
+        when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(taberu));
+
+        List<WordSummaryDto> results = searchItems("ăn", null, null);
+        assertEquals(1, results.size());
+        assertEquals("食べる", results.get(0).getKanji());
+        verify(entryRepository).findExactMatchIdsByTerms(eq(List.of("ăn")), eq(false), isNull(), isNull(), anyInt());
+        verify(searchIndexRepository).findPrefixMatchIds(eq("ăn%"), eq(false), isNull(), isNull(), anyInt());
+    }
+
+    @Test
+    @DisplayName("Should pass accented Vietnamese query and ASCII query separately for FULLTEXT ngram")
     void testSearchVietnameseAsciiFallbackUsesFulltext() {
         DictionaryEntry entry = createMockWord(
                 1L, "食べる", "たべる", "taberu", "v1", "ăn uống", (byte) 5);
 
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("ăn uống")), isNull(), isNull(), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("ăn uống")), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(Collections.emptyList());
-        when(searchIndexRepository.findPrefixMatchIds(eq("ăn uống%"), isNull(), isNull(), anyInt()))
+        when(searchIndexRepository.findPrefixMatchIds(eq("ăn uống%"), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(searchIndexRepository.findVietnameseMeaningMatchIds(
+                eq("% ăn uống %"), eq("% an uong %"), eq("ăn uống%"),
+                eq("% ăn %"), eq("% uống %"), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(Collections.emptyList());
         when(searchIndexRepository.findFulltextMatchIds(
-                eq("+ăn +uống"), eq("+an +uong"), isNull(), isNull(), anyInt()))
+                eq("+ăn +uống"), eq("+ăn +uống"), eq("+an +uong"),
+                isNull(), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(List.of(1L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
 
-        List<WordSummaryDto> results = dictionaryService.search("ăn uống", null, null);
+        List<WordSummaryDto> results = searchItems("ăn uống", null, null);
         assertEquals(1, results.size());
-        verify(searchIndexRepository).findFulltextMatchIds("+ăn +uống", "+an +uong", null, null, 20);
+        verify(searchIndexRepository).findFulltextMatchIds(
+                "+ăn +uống", "+ăn +uống", "+an +uong", null, false, null, null, 200);
+    }
+
+    @Test
+    @DisplayName("Should preserve single-char token filter for multi-word queries like 'ô tô'")
+    void testSearchPreservesShortTokenFilterInFulltext() {
+        DictionaryEntry car = createMockWord(
+                70L, "車", "くるま", "kuruma", "n", "xe ô tô", (byte) 5);
+
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("ô tô")), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(searchIndexRepository.findPrefixMatchIds(eq("ô tô%"), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(searchIndexRepository.findFulltextMatchIds(
+                eq("+tô"), eq("+tô"), eq("+to"), eq("%ô%"), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(List.of(70L));
+        when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(car));
+
+        List<WordSummaryDto> results = searchItems("ô tô", null, null);
+        assertEquals(1, results.size());
+        verify(searchIndexRepository).findFulltextMatchIds(
+                "+tô", "+tô", "+to", "%ô%", false, null, null, 200);
+    }
+
+    @Test
+    @DisplayName("Should pass Hiragana-normalized JP boolean query for mixed Kanji+Katakana searches")
+    void testSearchMixedKanjiKatakanaUsesKanaNormFulltext() {
+        DictionaryEntry eraser = createMockWord(
+                80L, "消しゴム", "けしごむ", "keshigomu", "n", "cục tẩy", (byte) 4);
+
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("消しごむ")), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(searchIndexRepository.findPrefixMatchIds(eq("消しごむ%"), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(searchIndexRepository.findFulltextMatchIds(
+                eq("+消しごむ"), eq("+消しごむ"), eq("+消しごむ"), isNull(), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(List.of(80L));
+        when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(eraser));
+
+        List<WordSummaryDto> results = searchItems("消しごむ", null, null);
+        assertEquals(1, results.size());
+        assertEquals(80L, results.get(0).getId());
     }
 
     @Test
@@ -268,7 +371,8 @@ class DictionaryServiceTest {
         DictionaryEntry e1 = createMockWord(1L, "食べる", "たべる", "taberu", "v1", "ăn", (byte) 5);
         DictionaryEntry e2 = createMockWord(2L, "先生", "せんせい", "sensei", "n", "giáo viên", (byte) 5);
 
-        when(searchIndexRepository.findIdsByFilters(eq((byte) 5), isNull(), anyInt()))
+        when(searchIndexRepository.countIdsByFilters((byte) 5, null)).thenReturn(2L);
+        when(searchIndexRepository.findIdsByFilters(eq((byte) 5), isNull(), eq(20), eq(0)))
                 .thenReturn(List.of(1L, 2L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(e1, e2));
 
@@ -278,7 +382,7 @@ class DictionaryServiceTest {
         when(kanjiEntryRepository.findByCharacterTextIn(anyCollection()))
                 .thenReturn(List.of(shoku, sen, sei));
 
-        List<WordSummaryDto> results = dictionaryService.search("", "N5", null);
+        List<WordSummaryDto> results = searchItems("", "N5", null);
         assertEquals(2, results.size());
         assertEquals("THỰC", results.get(0).getHanViet());
         assertEquals("TIÊN SINH", results.get(1).getHanViet());
@@ -287,16 +391,63 @@ class DictionaryServiceTest {
     }
 
     @Test
+    @DisplayName("Should paginate filter-only searches using COUNT and OFFSET across pages")
+    void testSearchFilterOnlyPagination() {
+        DictionaryEntry e2 = createMockWord(22L, "先生", "せんせい", "sensei", "n", "giáo viên", (byte) 5);
+
+        when(searchIndexRepository.countIdsByFilters((byte) 5, null)).thenReturn(45L);
+        when(searchIndexRepository.findIdsByFilters((byte) 5, null, 20, 20))
+                .thenReturn(List.of(22L));
+        when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(e2));
+
+        WordPageDto page1 = dictionaryService.search("", "N5", null, 1, 20);
+        assertEquals(1, page1.getPage());
+        assertEquals(20, page1.getSize());
+        assertEquals(45L, page1.getTotalItems());
+        assertEquals(3, page1.getTotalPages());
+        assertEquals(1, page1.getItems().size());
+        assertEquals(22L, page1.getItems().get(0).getId());
+
+        WordPageDto page5 = dictionaryService.search("", "N5", null, 5, 20);
+        assertTrue(page5.getItems().isEmpty());
+        assertEquals(45L, page5.getTotalItems());
+        assertEquals(3, page5.getTotalPages());
+        verify(searchIndexRepository, times(1)).findIdsByFilters(any(), any(), anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("Should slice keyword results across pages and clamp size")
+    void testSearchKeywordWindowPagination() {
+        DictionaryEntry e3 = createMockWord(3L, "食べ物", "たべもの", "tabemono", "n", "đồ ăn", (byte) 5);
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べ")), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(List.of(1L, 2L, 3L));
+        when(searchIndexRepository.findPrefixMatchIds(eq("食べ%"), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(searchIndexRepository.findFulltextMatchIds(
+                eq("+食べ"), eq("+食べ"), eq("+食べ"), isNull(), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(entryRepository.findAllByIdIn(List.of(3L))).thenReturn(List.of(e3));
+
+        WordPageDto page1 = dictionaryService.search("食べ", null, null, 1, 2);
+        assertEquals(1, page1.getPage());
+        assertEquals(2, page1.getSize());
+        assertEquals(3L, page1.getTotalItems());
+        assertEquals(2, page1.getTotalPages());
+        assertEquals(1, page1.getItems().size());
+        assertEquals(3L, page1.getItems().get(0).getId());
+    }
+
+    @Test
     @DisplayName("Should not load examples or synonyms during search summary mapping")
     void testSearchDoesNotTouchHeavyLazyCollections() {
         DictionaryEntry entry = spy(createMockWord(
                 1L, "食べる", "たべる", "taberu", "v1", "ăn", (byte) 5));
 
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べる")), isNull(), isNull(), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べる")), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(List.of(1L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
 
-        List<WordSummaryDto> results = dictionaryService.search("食べる", null, null);
+        List<WordSummaryDto> results = searchItems("食べる", null, null);
         assertEquals(1, results.size());
         verify(entry, never()).getExamples();
         verify(entry, never()).getSynonyms();
@@ -305,15 +456,16 @@ class DictionaryServiceTest {
     @Test
     @DisplayName("Should return empty list when word does not exist in DB")
     void testSearchNotFoundReturnsEmptyList() {
-        when(entryRepository.findExactMatchIdsByTerms(anyCollection(), isNull(), isNull(), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(anyCollection(), eq(true), isNull(), isNull(), anyInt()))
                 .thenReturn(Collections.emptyList());
-        when(searchIndexRepository.findPrefixMatchIds(eq("nonexistentword%"), isNull(), isNull(), anyInt()))
+        when(searchIndexRepository.findPrefixMatchIds(eq("nonexistentword%"), eq(true), isNull(), isNull(), anyInt()))
                 .thenReturn(Collections.emptyList());
         when(searchIndexRepository.findFulltextMatchIds(
-                eq("+nonexistentword"), eq("+nonexistentword"), isNull(), isNull(), anyInt()))
+                eq("+nonexistentword"), eq("+nonexistentword"), eq("+nonexistentword"),
+                isNull(), eq(true), isNull(), isNull(), anyInt()))
                 .thenReturn(Collections.emptyList());
 
-        List<WordSummaryDto> results = dictionaryService.search("nonexistentword", null, null);
+        List<WordSummaryDto> results = searchItems("nonexistentword", null, null);
         assertNotNull(results);
         assertTrue(results.isEmpty());
     }
@@ -321,17 +473,70 @@ class DictionaryServiceTest {
     @Test
     @DisplayName("Should escape LIKE wildcards in prefix patterns")
     void testSearchEscapesLikeWildcards() {
-        when(entryRepository.findExactMatchIdsByTerms(anyCollection(), isNull(), isNull(), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(anyCollection(), eq(true), isNull(), isNull(), anyInt()))
                 .thenReturn(Collections.emptyList());
-        when(searchIndexRepository.findPrefixMatchIds(eq("100!%!_test%"), isNull(), isNull(), anyInt()))
+        when(searchIndexRepository.findPrefixMatchIds(eq("100!%!_test%"), eq(true), isNull(), isNull(), anyInt()))
                 .thenReturn(Collections.emptyList());
         when(searchIndexRepository.findFulltextMatchIds(
-                eq("+100%_test"), eq("+100%_test"), isNull(), isNull(), anyInt()))
+                eq("+100%_test"), eq("+100%_test"), eq("+100%_test"),
+                isNull(), eq(true), isNull(), isNull(), anyInt()))
                 .thenReturn(Collections.emptyList());
 
-        List<WordSummaryDto> results = dictionaryService.search("100%_test", null, null);
+        List<WordSummaryDto> results = searchItems("100%_test", null, null);
         assertTrue(results.isEmpty());
-        verify(searchIndexRepository).findPrefixMatchIds("100!%!_test%", null, null, 20);
+        verify(searchIndexRepository).findPrefixMatchIds("100!%!_test%", true, null, null, 200);
+    }
+
+    @Test
+    @DisplayName("Should match Hiragana entries when searching in Katakana (exact and deinflected)")
+    void testSearchKatakanaMatchesHiraganaAndDeinflectedEntries() {
+        DictionaryEntry taberu = createMockWord(
+                1L, "食べる", "たべる", "taberu", "v1 (Động từ nhóm 2)", "ăn", (byte) 5);
+
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("タベマシタ")), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("たべました")), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(entryRepository.findExactMatchIdsByTerms(
+                org.mockito.ArgumentMatchers.<Collection<String>>argThat(
+                        terms -> terms != null && terms.contains("たべる")),
+                eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(List.of(1L));
+        when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(taberu));
+
+        List<WordSummaryDto> results = searchItems("タベマシタ", null, null);
+        assertEquals(1, results.size());
+        assertEquals("食べる", results.get(0).getKanji());
+    }
+
+    @Test
+    @DisplayName("Should match Katakana entries when searching in Hiragana across search and suggestions")
+    void testSearchHiraganaMatchesKatakanaEntries() {
+        DictionaryEntry sumaho = createMockWord(
+                200L, "スマホ", "スマホ", "sumaho", "n (Danh từ)", "điện thoại thông minh", null);
+
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("すまほ")), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(Collections.emptyList());
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("スマホ")), eq(false), isNull(), isNull(), anyInt()))
+                .thenReturn(List.of(200L));
+        when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(sumaho));
+
+        List<WordSummaryDto> results = searchItems("すまほ", null, null);
+        assertEquals(1, results.size());
+        assertEquals("スマホ", results.get(0).getKanji());
+
+        Object[] row = new Object[]{200L, "スマホ", "スマホ", "sumaho", "điện thoại thông minh", null};
+        List<Object[]> variantRows = new java.util.ArrayList<>();
+        variantRows.add(row);
+        when(searchIndexRepository.findSuggestionRowsPrefix("すま%", false, 8)).thenReturn(Collections.emptyList());
+        when(searchIndexRepository.findSuggestionRowsPrefix("スマ%", false, 8)).thenReturn(variantRows);
+        when(searchIndexRepository.findSuggestionRowsFulltext(
+                anyString(), anyString(), anyString(), any(), anyBoolean(), eq(8)))
+                .thenReturn(Collections.emptyList());
+
+        List<SuggestionDto> suggestions = dictionaryService.getSuggestions("すま");
+        assertEquals(1, suggestions.size());
+        assertEquals("スマホ", suggestions.get(0).getTerm());
     }
 
     @Test
@@ -459,8 +664,9 @@ class DictionaryServiceTest {
         Object[] row = new Object[]{28L, "木漏れ日", "こもれび", "komorebi", "Ánh nắng lọt qua kẽ lá", (byte) 2};
         List<Object[]> prefixRows = new java.util.ArrayList<>();
         prefixRows.add(row);
-        when(searchIndexRepository.findSuggestionRowsPrefix("komorebi%", 8)).thenReturn(prefixRows);
-        when(searchIndexRepository.findSuggestionRowsFulltext("+komorebi", "+komorebi", 8))
+        when(searchIndexRepository.findSuggestionRowsPrefix("komorebi%", true, 8)).thenReturn(prefixRows);
+        when(searchIndexRepository.findSuggestionRowsFulltext(
+                "+komorebi", "+komorebi", "+komorebi", null, true, 8))
                 .thenReturn(Collections.emptyList());
 
         List<SuggestionDto> suggestions = dictionaryService.getSuggestions("komorebi");
@@ -477,11 +683,11 @@ class DictionaryServiceTest {
     @DisplayName("Should pass NOUN category and bitmask when filtering by noun")
     void testSearchFilterByNoun() {
         DictionaryEntry nounEntry = createMockWord(5L, "本", "ほん", "hon", "n (Danh từ)", "sách", (byte) 5);
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("本")), isNull(), eq("NOUN"), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("本")), eq(false), isNull(), eq("NOUN"), anyInt()))
                 .thenReturn(List.of(5L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(nounEntry));
 
-        List<WordSummaryDto> results = dictionaryService.search("本", null, "noun");
+        List<WordSummaryDto> results = searchItems("本", null, "noun");
         assertNotNull(results);
         assertEquals(1, results.size());
         assertEquals("本", results.get(0).getKanji());
@@ -493,11 +699,11 @@ class DictionaryServiceTest {
     void testSearchFilterByVerb() {
         DictionaryEntry verbEntry = createMockWord(
                 1L, "食べる", "たべる", "taberu", "v1 (Động từ nhóm 2)", "ăn", (byte) 5);
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べる")), isNull(), eq("VERB"), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べる")), eq(false), isNull(), eq("VERB"), anyInt()))
                 .thenReturn(List.of(1L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(verbEntry));
 
-        List<WordSummaryDto> results = dictionaryService.search("食べる", null, "verb");
+        List<WordSummaryDto> results = searchItems("食べる", null, "verb");
         assertNotNull(results);
         assertEquals(1, results.size());
         assertEquals("食べる", results.get(0).getKanji());
@@ -508,11 +714,12 @@ class DictionaryServiceTest {
     void testSearchFilterByIdiom() {
         DictionaryEntry idiomEntry = createMockWord(
                 99L, "一期一会", "いちごいちえ", "ichigoichie", "id (Quán dụng ngữ)", "nhất kỳ nhất hội", (byte) 1);
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("一期一会")), isNull(), eq("IDIOM"), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(
+                eq(List.of("一期一会")), eq(false), isNull(), eq("IDIOM"), anyInt()))
                 .thenReturn(List.of(99L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(idiomEntry));
 
-        List<WordSummaryDto> results = dictionaryService.search("一期一会", null, "idiom");
+        List<WordSummaryDto> results = searchItems("一期一会", null, "idiom");
         assertNotNull(results);
         assertEquals(1, results.size());
         assertEquals("一期一会", results.get(0).getKanji());
@@ -523,26 +730,30 @@ class DictionaryServiceTest {
     void testSearchFilterByAdverbAndOther() {
         DictionaryEntry advEntry = createMockWord(
                 101L, "とても", "とても", "totemo", "adv (Phó từ)", "rất", (byte) 5);
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("とても")), isNull(), eq("ADVERB"), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(
+                eq(List.of("とても")), eq(false), isNull(), eq("ADVERB"), anyInt()))
                 .thenReturn(List.of(101L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(advEntry));
 
-        List<WordSummaryDto> advResults = dictionaryService.search("とても", null, "adverb");
+        List<WordSummaryDto> advResults = searchItems("とても", null, "adverb");
         assertEquals(1, advResults.size());
         assertEquals("adv (Phó từ)", advResults.get(0).getPartOfSpeech());
 
         DictionaryEntry prtEntry = createMockWord(
                 102L, "これ", "これ", "kore", "pn (Đại từ)", "cái này", (byte) 5);
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("これ")), isNull(), eq("OTHER"), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(
+                eq(List.of("これ")), eq(false), isNull(), eq("OTHER"), anyInt()))
                 .thenReturn(List.of(102L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(prtEntry));
 
-        List<WordSummaryDto> otherResults = dictionaryService.search("これ", null, "other");
+        List<WordSummaryDto> otherResults = searchItems("これ", null, "other");
         assertEquals(1, otherResults.size());
         assertEquals("pn (Đại từ)", otherResults.get(0).getPartOfSpeech());
 
-        verify(entryRepository).findExactMatchIdsByTerms(eq(List.of("とても")), isNull(), eq("ADVERB"), anyInt());
-        verify(entryRepository).findExactMatchIdsByTerms(eq(List.of("これ")), isNull(), eq("OTHER"), anyInt());
+        verify(entryRepository).findExactMatchIdsByTerms(
+                eq(List.of("とても")), eq(false), isNull(), eq("ADVERB"), anyInt());
+        verify(entryRepository).findExactMatchIdsByTerms(
+                eq(List.of("これ")), eq(false), isNull(), eq("OTHER"), anyInt());
     }
 
     @Test
@@ -561,11 +772,11 @@ class DictionaryServiceTest {
                 SenseGloss.builder().id(100L).sense(sense2).languageCode("vi").meaning("sửa chữa").build());
         entry.getSenses().add(sense2);
 
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("直す")), isNull(), eq("VERB"), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("直す")), eq(false), isNull(), eq("VERB"), anyInt()))
                 .thenReturn(List.of(18L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
 
-        List<WordSummaryDto> results = dictionaryService.search("直す", null, "verb");
+        List<WordSummaryDto> results = searchItems("直す", null, "verb");
         assertNotNull(results);
         assertEquals(1, results.size());
         assertEquals("Nhãn tùy chỉnh", results.get(0).getPartOfSpeech());
@@ -588,11 +799,11 @@ class DictionaryServiceTest {
     @DisplayName("Should return null pitchAccent when reading has no pitch accent data")
     void testSearchReturnsNullPitchAccentWhenMissing() {
         DictionaryEntry entry = createMockWord(1L, "食べる", "たべる", "taberu", "v1 (Động từ nhóm 2)", "ăn", (byte) 5);
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べる")), isNull(), isNull(), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べる")), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(List.of(1L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
 
-        List<WordSummaryDto> results = dictionaryService.search("食べる", null, null);
+        List<WordSummaryDto> results = searchItems("食べる", null, null);
         assertEquals(1, results.size());
         assertNull(results.get(0).getPitchAccent());
     }
@@ -602,11 +813,11 @@ class DictionaryServiceTest {
     void testSearchFormatsPitchAccentFromReading() {
         DictionaryEntry entry = createMockWord(1L, "食べる", "たべる", "taberu", "v1 (Động từ nhóm 2)", "ăn", (byte) 5);
         entry.getReadings().get(0).setPitchAccent("2");
-        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べる")), isNull(), isNull(), anyInt()))
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("食べる")), eq(false), isNull(), isNull(), anyInt()))
                 .thenReturn(List.of(1L));
         when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
 
-        List<WordSummaryDto> results = dictionaryService.search("食べる", null, null);
+        List<WordSummaryDto> results = searchItems("食べる", null, null);
         assertEquals(1, results.size());
         assertEquals("[2] 中高 (Nakadaka)", results.get(0).getPitchAccent());
     }

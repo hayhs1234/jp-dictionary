@@ -59,17 +59,29 @@ public class DictionarySearchIndex {
     @Builder.Default
     private String readingsText = "";
 
+    @Column(name = "forms_kana_norm", nullable = false, columnDefinition = "TEXT")
+    @Builder.Default
+    private String formsKanaNorm = "";
+
+    @Column(name = "readings_kana_norm", nullable = false, columnDefinition = "TEXT")
+    @Builder.Default
+    private String readingsKanaNorm = "";
+
     @Column(name = "romaji_text", nullable = false, columnDefinition = "TEXT")
     @Builder.Default
     private String romajiText = "";
 
-    @Column(name = "meanings_text", nullable = false, columnDefinition = "TEXT")
+    @Column(name = "meanings_vi_text", nullable = false, columnDefinition = "TEXT")
     @Builder.Default
-    private String meaningsText = "";
+    private String meaningsViText = "";
 
-    @Column(name = "meanings_ascii", nullable = false, columnDefinition = "TEXT")
+    @Column(name = "meanings_vi_ascii", nullable = false, columnDefinition = "TEXT")
     @Builder.Default
-    private String meaningsAscii = "";
+    private String meaningsViAscii = "";
+
+    @Column(name = "meanings_en_text", nullable = false, columnDefinition = "TEXT")
+    @Builder.Default
+    private String meaningsEnText = "";
 
     @Column(name = "ascii_synced", nullable = false)
     @Builder.Default
@@ -85,4 +97,3 @@ public class DictionarySearchIndex {
     @Column(name = "updated_at", insertable = false, updatable = false)
     private LocalDateTime updatedAt;
 }
-

@@ -6,7 +6,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
-import com.jpdictionary.dictionary.dto.WordSummaryDto;
+import com.jpdictionary.dictionary.dto.WordPageDto;
 import com.jpdictionary.translation.dto.TranslateResponseDto;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.cache.CacheManager;
@@ -74,15 +74,14 @@ public class CacheConfig {
 
         @Bean
         public CacheManager cacheManager(RedisConnectionFactory connectionFactory, ObjectMapper objectMapper) {
-            JavaType summaryListType = objectMapper.getTypeFactory()
-                    .constructCollectionType(List.class, WordSummaryDto.class);
             JavaType suggestListType = objectMapper.getTypeFactory()
                     .constructCollectionType(List.class, SuggestionDto.class);
             JavaType kanjiListType = objectMapper.getTypeFactory()
                     .constructCollectionType(List.class, KanjiBreakdownDto.class);
 
             Map<String, RedisCacheConfiguration> cacheConfigs = Map.of(
-                    WORD_SEARCH, buildRedisConfig(objectMapper, summaryListType, SEARCH_TTL),
+                    WORD_SEARCH, buildRedisConfig(
+                            objectMapper, objectMapper.constructType(WordPageDto.class), SEARCH_TTL),
                     WORD_SUGGEST, buildRedisConfig(objectMapper, suggestListType, SEARCH_TTL),
                     WORD_DETAIL, buildRedisConfig(
                             objectMapper, objectMapper.constructType(WordDetailDto.class), DETAIL_TTL),

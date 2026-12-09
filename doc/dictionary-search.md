@@ -37,21 +37,23 @@
   - Đã ẩn nút micro (`mic`), sửa placeholder phản ánh đúng phạm vi tra từ đơn, bổ sung `dictionaryQueryHelpers.js` (+ unit tests) nhận diện câu dài để hiện gợi ý chuyển sang `/translate?text=...&sl=...` trên cả `SearchBar.jsx` lẫn Empty State của `WordCard.jsx`, đồng thời hỗ trợ đọc `?text=` & `?sl=` để tự điền và dịch bên `TranslatePage.jsx` / `useTranslation.js`.
 
 ### Ưu tiên P1 — Sửa chất lượng tìm kiếm & xử lý ngôn ngữ (Backend)
-- [ ] **Nâng cấp `JapaneseDeinflector.java` cho các thể chia phổ biến & chia nhiều tầng:**
+- [x] **Nâng cấp `JapaneseDeinflector.java` cho các thể chia phổ biến & chia nhiều tầng:**
   - Bổ sung tách các thể hay gặp: tiếp diễn/rút gọn (`〜ている`, `〜ていた`, `〜てる`, `〜てた`, `〜ています`, `〜ちゃう`, `〜てみる`, `〜ておく`), khả năng Godan (`読める`, `書ける`, `話せる`), bị động/sai khiến Godan (`書かれる`, `読ませる`, `待たれる`), điều kiện `〜たら` và Godan `〜ば` (`飲めば`), ý chí/mệnh lệnh Godan (`飲もう`, `飲め`).
-  - Thay `applyRules` kiểu `break` 1 bước bằng vòng lặp/BFS nhiều bước để xử lý dạng chia kép (ví dụ: `食べさせられた`, `飲みたくなかった`, `話せなかった`).
-- [ ] **Chuẩn hóa Katakana ↔ Hiragana khi tìm kiếm:**
-  - Hiện DB và query không quy đổi Katakana/Hiragana ở tầng MySQL, dẫn đến gõ Katakana (hoặc nhập từ bàn phím ảo Katakana) cho từ lưu bằng Hiragana dễ bị trượt.
-- [ ] **Sửa tìm prefix & tách nhiễu trong `DictionarySearchIndexRepository.java`:**
-  - `findPrefixMatchIds` hiện chỉ check `primary_form`, `primary_reading`, `primary_romaji`, bỏ sót các dạng viết/đọc phụ trong `forms_text` và `readings_text`.
-  - `findSingleCharSubstringIds` quét `LIKE '%x%'` trên 5 cột text (gồm cả `meanings_text`, `meanings_ascii`), gây chậm và kéo kết quả nhiễu khi gõ 1 ký tự. Cần tách trọng số/ưu tiên khớp form/reading trước khi fallback sang meaning.
-  - Tách riêng hoặc đánh trọng số cao hơn cho gloss tiếng Việt (`vi`) so với tiếng Anh (`en`) trong `meanings_text` / `meanings_ascii` để tránh nhiễu khi tìm bằng `ngram` (`VietnameseTextNormalizer.toBooleanFulltextQuery` hiện bỏ token 1 ký tự và dùng `+` cho từ $\ge 2$ ký tự).
-- [ ] **Hỗ trợ phân trang cho `/dictionary/search` (`DictionaryController.java`, `DictionaryServiceImpl.java`):**
-  - Hiện giới hạn cứng `DEFAULT_SEARCH_LIMIT = 20` và không có `page`/`size`. Khi lọc theo `JLPT` hoặc `Loại từ` (không nhập từ khóa), người dùng chỉ xem được tối đa 20 từ đầu tiên.
-- [ ] **Đồng bộ `frequency_rank` cho các từ nền ở `V2` & `V10`:**
-  - Các từ cơ bản trong `V2` và `V10` đang có `frequency_rank = NULL` (rơi về `999999`), nên bị xếp sau các từ ở `V18`–`V22` có `freq_rank` cụ thể khi sort theo độ phổ biến.
-- [ ] **Mở rộng kho từ vựng từ nguồn từ điển chuẩn (JMdict):**
-  - Hiện toàn bộ migration (`V2`, `V3`, `V10`, `V18`–`V22`) chỉ có khoảng ~1.530 từ. Cần chạy/mở rộng pipeline import (`scripts/import_vocab_supplement.py`) để tăng độ phủ cho tra cứu tự do.
+  - Thay `applyRules` kiểu `break` 1 bước bằng BFS nhiều bước có bitmask trạng thái ngữ pháp (giới hạn độ sâu 4) để xử lý dạng chia kép (ví dụ: `食べさせられた`, `飲みたくなかった`, `話せなかった`, `書かれなかった`), đồng thời giữ nguyên gốc Katakana cho từ mượn (`サボった` → `サボる`, `コピーした` → `コピーする`).
+- [x] **Chuẩn hóa Katakana ↔ Hiragana khi tìm kiếm:**
+  - Bổ sung `JapaneseKanaNormalizer` (dùng chung với `JapaneseTextAnalyzer`) và mở rộng biến thể Kana ở tầng truy vấn trên cả `MySqlDictionarySearchBackend` (Tier 1–4 & `getSuggestions`), `MeilisearchDictionarySearchBackend`, và `JapaneseDeinflector` (giữ ưu tiên khớp chính xác chuỗi gốc lên trước).
+- [x] **Sửa tìm prefix & tách nhiễu trong `DictionarySearchIndexRepository.java`:**
+  - Nâng cấp `findPrefixMatchIds` và `findSuggestionRowsPrefix` truy vấn trực tiếp qua `dictionary_forms` và `dictionary_readings` (tận dụng B-Tree index sẵn có) để bao phủ cả dạng viết/đọc phụ, vẫn ưu tiên `is_primary DESC`.
+  - Tách truy vấn 1 ký tự theo loại ký tự (`findSingleCharRomajiIds` chỉ quét `romaji`, `findSingleCharJpIds` ưu tiên `forms`/`readings`/`kana_norm` trước khi fallback sang `findSingleCharMeaningIds` trên `vi`).
+  - Nâng cấp `dictionary_search_index` (`V25`) tách riêng `meanings_vi_text`, `meanings_vi_ascii`, `meanings_en_text` và `forms_kana_norm`, `readings_kana_norm`; đánh trọng số `vi` có dấu (`* 1.6`) > `vi` không dấu (`* 1.1`) > `en` (`* 0.6`), giữ bộ lọc token 1 ký tự (`extractSingleCharTokens`) cho cụm như `"ô tô"` và re-compose NFC cho ký tự Nhật có dakuten trong `VietnameseTextNormalizer.toAsciiFolded`.
+- [x] **Hỗ trợ phân trang cho `/dictionary/search` (`DictionaryController.java`, `DictionaryServiceImpl.java`):**
+  - Đã tạo `WordPageDto` (`items`, `page`, `size`, `totalItems`, `totalPages`), cập nhật `GET /dictionary/search` hỗ trợ `page` & `size` (tối đa `50`) trên cả `MySqlDictionarySearchBackend` (`COUNT(*) + OFFSET` cho lọc thuần, cửa sổ `200` ID cho từ khóa) và `MeilisearchDictionarySearchBackend`, cập nhật `CacheConfig` (`WORD_SEARCH`) theo `page`/`size`.
+  - Đồng bộ frontend (`dictionarySearchParams.js` với `?page=`, `dictionaryService.js`, `useDictionarySearch.js`, `SearchPage.jsx`, `SearchResultsList.jsx`) để điều hướng trang `Trước` / `Sau` và giữ thanh phân trang cả khi trang cuối có 1 từ.
+- [x] **Đồng bộ `frequency_rank` cho các từ nền ở `V2` & `V10`:**
+  - Đã tạo migration `V25__upgrade_search_index_and_sync_frequency_rank.sql` gán `frequency_rank` cho các từ `V2`, `V3`, `V10` theo đúng dải cấp độ JLPT (dịch nhẹ rank của `V20`–`V22` để không va chạm, giữ nguyên trật tự `N5 < N4 < N3 < N2 < N1`), đồng bộ sang `dictionary_search_index`, đặt `ascii_synced = FALSE, meili_synced = FALSE` để tự động đồng bộ lại, và cập nhật `scripts/import_vocab_supplement.py`.
+- [x] **Mở rộng kho từ vựng từ nguồn từ điển chuẩn (JMdict):**
+  - Đã xây dựng `scripts/convert_jmdict.py` (streaming XML `iterparse` cho `JMdict_e.xml`/`.gz` và parser `jmdict-simplified` JSON, tính Romaji Hepburn, suy xuất `frequency_rank >= 2001` từ `nf01`–`nf48`/`ichi1`/`spec1`, hỗ trợ `--vi-dict` & `--common-only`).
+  - Đã nâng cấp `scripts/import_vocab_supplement.py` hỗ trợ đa `senses`, fallback `en`-only khi chưa có `vi`, rút gọn `part_of_speech <= 50` ký tự, dedup bảo toàn từ `CURATED`/`V2`, nạp batch (`--batch-size`, `--dry-run`, `--skip-index`), tái sinh `scripts/seed_jmdict_supplement.sql` theo schema `V25`, và thêm test tại `scripts/tests/test_jmdict_pipeline.py`. *(Khi cần nạp bộ JMdict đầy đủ ở môi trường local/prod: chạy `convert_jmdict.py` rồi `import_vocab_supplement.py --direct`, và bật `app.search.engine=meilisearch` để `MeilisearchSyncScheduler` tự đồng bộ hàng loạt).*
 
 ### Ưu tiên P2 — Hoàn thiện dữ liệu chi tiết từ & trải nghiệm học tập
 - [ ] **Hiển thị đầy đủ các cách viết & cách đọc phụ trong `WordDetailDto`:**
@@ -84,6 +86,7 @@
     - `backend/src/main/java/com/jpdictionary/dictionary/repository/DictionaryEntryRepository.java`
     - `backend/src/main/java/com/jpdictionary/dictionary/service/deinflect/JapaneseDeinflector.java`
     - `backend/src/main/java/com/jpdictionary/dictionary/service/util/VietnameseTextNormalizer.java`
+    - `backend/src/main/java/com/jpdictionary/dictionary/service/util/JapaneseKanaNormalizer.java`
     - `backend/src/main/java/com/jpdictionary/dictionary/service/external/KanjiExternalApiService.java`
   - Frontend:
     - `frontend/src/pages/HomePage.jsx` & `frontend/src/pages/SearchPage.jsx`
@@ -93,8 +96,9 @@
     - `frontend/src/components/dictionary/SearchResultsList.jsx`
     - `frontend/src/components/dictionary/WordCard.jsx`
     - `frontend/src/components/dictionary/SidebarWidgets.jsx`
-- **Database / Migration mới nhất liên quan tìm kiếm:** `V11__add_search_indexes.sql`, `V12__create_dictionary_search_index.sql`, `V13__add_meilisearch_sync_tracking.sql`, `V23__fix_jlpt_n5_vocab_part_of_speech.sql`.
+- **Database / Migration mới nhất liên quan tìm kiếm:** `V11__add_search_indexes.sql`, `V12__create_dictionary_search_index.sql`, `V13__add_meilisearch_sync_tracking.sql`, `V23__fix_jlpt_n5_vocab_part_of_speech.sql`, `V25__upgrade_search_index_and_sync_frequency_rank.sql`.
 - **Lệnh kiểm tra nhanh:**
   - Backend: `cd backend; .\mvnw.cmd checkstyle:check test`
   - Frontend: `cd frontend; npm test; npm run lint; npm run build`
+  - Scripts (JMdict pipeline): `python -m unittest discover -s scripts/tests -p "test_*.py" -v`
 

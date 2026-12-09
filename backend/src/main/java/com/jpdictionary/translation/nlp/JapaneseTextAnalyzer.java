@@ -3,6 +3,7 @@ package com.jpdictionary.translation.nlp;
 import com.atilika.kuromoji.ipadic.Token;
 import com.atilika.kuromoji.ipadic.Tokenizer;
 import com.jpdictionary.dictionary.dto.FuriganaSegmentDto;
+import com.jpdictionary.dictionary.service.util.JapaneseKanaNormalizer;
 import com.jpdictionary.translation.dto.ParticleNoteDto;
 import com.jpdictionary.translation.dto.TranslatedTokenDto;
 import org.springframework.stereotype.Component;
@@ -129,23 +130,11 @@ public class JapaneseTextAnalyzer {
     }
 
     static String katakanaToHiragana(String input) {
-        if (input == null || input.isEmpty()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder(input.length());
-        for (int i = 0; i < input.length(); i++) {
-            char ch = input.charAt(i);
-            if (ch >= '\u30A1' && ch <= '\u30F6') {
-                sb.append((char) (ch - 0x60));
-            } else {
-                sb.append(ch);
-            }
-        }
-        return sb.toString();
+        return JapaneseKanaNormalizer.toHiragana(input);
     }
 
     private List<FuriganaSegmentDto> buildFuriganaSegments(String surface, String reading) {
-        if (!containsKanji(surface) || reading.isEmpty() || surface.equals(reading)) {
+        if (!JapaneseKanaNormalizer.containsKanji(surface) || reading.isEmpty() || surface.equals(reading)) {
             return List.of(FuriganaSegmentDto.builder().ruby(surface).rt(null).build());
         }
 
@@ -179,8 +168,8 @@ public class JapaneseTextAnalyzer {
     private int findMatchingKanaPrefix(String surface, String reading) {
         int maxLen = Math.min(surface.length(), reading.length());
         int idx = 0;
-        while (idx < maxLen && !isKanji(surface.charAt(idx))) {
-            char surfaceHiragana = toHiraganaChar(surface.charAt(idx));
+        while (idx < maxLen && !JapaneseKanaNormalizer.isKanji(surface.charAt(idx))) {
+            char surfaceHiragana = JapaneseKanaNormalizer.toHiraganaChar(surface.charAt(idx));
             if (surfaceHiragana != reading.charAt(idx)) {
                 break;
             }
@@ -193,8 +182,8 @@ public class JapaneseTextAnalyzer {
         int sIdx = surface.length() - 1;
         int rIdx = reading.length() - 1;
         int suffixLen = 0;
-        while (sIdx >= prefixLen && rIdx >= prefixLen && !isKanji(surface.charAt(sIdx))) {
-            char surfaceHiragana = toHiraganaChar(surface.charAt(sIdx));
+        while (sIdx >= prefixLen && rIdx >= prefixLen && !JapaneseKanaNormalizer.isKanji(surface.charAt(sIdx))) {
+            char surfaceHiragana = JapaneseKanaNormalizer.toHiraganaChar(surface.charAt(sIdx));
             if (surfaceHiragana != reading.charAt(rIdx)) {
                 break;
             }
@@ -203,29 +192,6 @@ public class JapaneseTextAnalyzer {
             rIdx--;
         }
         return suffixLen;
-    }
-
-    private char toHiraganaChar(char ch) {
-        if (ch >= '\u30A1' && ch <= '\u30F6') {
-            return (char) (ch - 0x60);
-        }
-        return ch;
-    }
-
-    private boolean containsKanji(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            if (isKanji(text.charAt(i))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean isKanji(char ch) {
-        Character.UnicodeBlock block = Character.UnicodeBlock.of(ch);
-        return block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
-                || block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A
-                || block == Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS;
     }
 
     private record PosMapping(String code, String label) {

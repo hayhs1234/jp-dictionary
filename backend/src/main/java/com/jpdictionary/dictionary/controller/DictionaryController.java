@@ -5,7 +5,7 @@ import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
 import com.jpdictionary.dictionary.dto.KanjiPageDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
-import com.jpdictionary.dictionary.dto.WordSummaryDto;
+import com.jpdictionary.dictionary.dto.WordPageDto;
 import com.jpdictionary.dictionary.service.DictionaryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -25,12 +25,14 @@ public class DictionaryController {
     private final DictionaryService dictionaryService;
 
     @GetMapping("/search")
-    public ResponseEntity<ApiResponse<List<WordSummaryDto>>> search(
+    public ResponseEntity<ApiResponse<WordPageDto>> search(
             @RequestParam(name = "q", required = false) String query,
             @RequestParam(name = "jlpt", required = false) String jlpt,
-            @RequestParam(name = "type", required = false) String type
+            @RequestParam(name = "type", required = false) String type,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size
     ) {
-        List<WordSummaryDto> results = dictionaryService.search(query, jlpt, type);
+        WordPageDto results = dictionaryService.search(query, jlpt, type, page, size);
         return ResponseEntity.ok(ApiResponse.success(results));
     }
 

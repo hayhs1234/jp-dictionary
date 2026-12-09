@@ -14,10 +14,16 @@ export default function SearchResultsList({
   selectedIndex = 0,
   onSelectIndex,
   searchTerm = '',
+  page = 0,
+  totalPages = 0,
+  totalItems = 0,
+  onPageChange = null,
 }) {
-  if (!results || results.length <= 1) {
+  if (!results || results.length === 0 || (results.length <= 1 && totalPages <= 1)) {
     return null;
   }
+
+  const displayTotal = totalItems > 0 ? totalItems : results.length;
 
   return (
     <section className="bg-surface-container-lowest border border-surface-container-high rounded-xl p-space-md shadow-sm space-y-space-sm">
@@ -25,7 +31,7 @@ export default function SearchResultsList({
         <div className="flex items-center space-x-2">
           <Icon name="format_list_bulleted" className="text-primary text-xl" />
           <h2 className="text-title-sm font-title-sm font-bold text-on-surface">
-            Danh sách kết quả ({results.length})
+            Danh sách kết quả ({displayTotal})
           </h2>
           {searchTerm && (
             <span className="text-body-sm text-on-surface-variant hidden sm:inline">
@@ -97,6 +103,36 @@ export default function SearchResultsList({
           );
         })}
       </div>
+
+      {totalPages > 1 && onPageChange && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-surface-container-high">
+          <span className="text-label-sm text-on-surface-variant">
+            Trang <strong>{page + 1}</strong> / {totalPages} • Tổng {displayTotal} từ
+          </span>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page <= 0}
+              onClick={() => onPageChange(page - 1)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-lowest text-label-sm font-semibold text-on-surface hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            >
+              <Icon name="chevron_left" className="text-base" />
+              <span>Trước</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={page + 1 >= totalPages}
+              onClick={() => onPageChange(page + 1)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-lowest text-label-sm font-semibold text-on-surface hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            >
+              <span>Sau</span>
+              <Icon name="chevron_right" className="text-base" />
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

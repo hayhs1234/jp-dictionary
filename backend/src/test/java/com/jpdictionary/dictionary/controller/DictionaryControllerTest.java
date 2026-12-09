@@ -4,6 +4,8 @@ import com.jpdictionary.common.exception.BadRequestException;
 import com.jpdictionary.common.exception.GlobalExceptionHandler;
 import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
 import com.jpdictionary.dictionary.dto.KanjiPageDto;
+import com.jpdictionary.dictionary.dto.WordPageDto;
+import com.jpdictionary.dictionary.dto.WordSummaryDto;
 import com.jpdictionary.dictionary.service.DictionaryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -103,6 +105,42 @@ class DictionaryControllerTest {
         mockMvc.perform(get("/dictionary/kanji/abc"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    void shouldReturnPaginatedWordSearchResults() throws Exception {
+        WordSummaryDto word = WordSummaryDto.builder()
+                .id(1L)
+                .kanji("食べる")
+                .hiragana("たべる")
+                .romaji("taberu")
+                .jlptLevel("N5")
+                .partOfSpeech("v1 (Động từ nhóm 2)")
+                .primaryMeaning("ăn")
+                .build();
+
+        when(dictionaryService.search("食べ", "N5", "verb", 1, 10))
+                .thenReturn(WordPageDto.builder()
+                        .items(List.of(word))
+                        .page(1)
+                        .size(10)
+                        .totalItems(11L)
+                        .totalPages(2)
+                        .build());
+
+        mockMvc.perform(get("/dictionary/search")
+                        .param("q", "食べ")
+                        .param("jlpt", "N5")
+                        .param("type", "verb")
+                        .param("page", "1")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.items[0].kanji").value("食べる"))
+                .andExpect(jsonPath("$.data.page").value(1))
+                .andExpect(jsonPath("$.data.size").value(10))
+                .andExpect(jsonPath("$.data.totalItems").value(11))
+                .andExpect(jsonPath("$.data.totalPages").value(2));
     }
 }
 

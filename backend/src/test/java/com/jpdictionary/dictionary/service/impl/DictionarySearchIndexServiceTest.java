@@ -55,8 +55,9 @@ class DictionarySearchIndexServiceTest {
                 .build();
         entry.getForms().add(DictionaryForm.builder()
                 .entry(entry).writtenForm("成功").isPrimary(true).build());
-        entry.getForms().add(DictionaryForm.builder()
-                .entry(entry).writtenForm("成効").isPrimary(false).build());
+        DictionaryForm altForm = DictionaryForm.builder()
+                .entry(entry).writtenForm("成効").isPrimary(false).build();
+        entry.getForms().add(altForm);
         entry.getReadings().add(DictionaryReading.builder()
                 .entry(entry).reading("せいこう").romaji("seikou").isPrimary(true).build());
 
@@ -84,19 +85,49 @@ class DictionarySearchIndexServiceTest {
         assertEquals("thành công, đạt được", row.getPrimaryMeaning());
         assertEquals("成功 成効", row.getFormsText());
         assertEquals("せいこう", row.getReadingsText());
+        assertEquals("成功 成効", row.getFormsKanaNorm());
+        assertEquals("せいこう", row.getReadingsKanaNorm());
         assertEquals("seikou", row.getRomajiText());
-        assertEquals("thành công, đạt được; success", row.getMeaningsText());
-        assertEquals("thanh cong, dat duoc; success", row.getMeaningsAscii());
+        assertEquals("thành công, đạt được", row.getMeaningsViText());
+        assertEquals("thanh cong, dat duoc", row.getMeaningsViAscii());
+        assertEquals("success", row.getMeaningsEnText());
         assertTrue(row.getAsciiSynced());
     }
 
     @Test
-    @DisplayName("Should sync pending ASCII rows and missing unindexed entries in batches")
+    @DisplayName("Should fold Katakana to Hiragana in kana-normalized index columns")
+    void testBuildIndexRowKanaNormalization() {
+        DictionaryEntry entry = DictionaryEntry.builder()
+                .id(55L)
+                .jlptLevel((byte) 4)
+                .build();
+        entry.getForms().add(DictionaryForm.builder()
+                .entry(entry).writtenForm("消しゴム").isPrimary(true).build());
+        entry.getReadings().add(DictionaryReading.builder()
+                .entry(entry).reading("けしごむ").romaji("keshigomu").isPrimary(true).build());
+        DictionarySense sense = DictionarySense.builder().entry(entry).senseOrder(1).build();
+        sense.getGlosses().add(SenseGloss.builder()
+                .sense(sense).languageCode("vi").meaning("cục tẩy").build());
+        entry.getSenses().add(sense);
+
+        DictionarySearchIndex row = indexService.buildIndexRow(entry);
+        assertEquals("消しゴム", row.getFormsText());
+        assertEquals("消しごむ", row.getFormsKanaNorm());
+        assertEquals("けしごむ", row.getReadingsKanaNorm());
+        assertEquals("cục tẩy", row.getMeaningsViText());
+        assertEquals("cuc tay", row.getMeaningsViAscii());
+        assertEquals("", row.getMeaningsEnText());
+    }
+
+    @Test
+    @DisplayName("Should sync pending ASCII/Kana rows and missing unindexed entries in batches")
     void testSyncPendingRows() {
         DictionarySearchIndex pending = DictionarySearchIndex.builder()
                 .entryId(1L)
-                .meaningsText("đi lại; ăn uống")
-                .meaningsAscii("di lại; ăn uống")
+                .formsText("消しゴム")
+                .readingsText("ケシゴム")
+                .meaningsViText("đi lại; ăn uống")
+                .meaningsViAscii("di lại; ăn uống")
                 .asciiSynced(false)
                 .build();
 
@@ -118,7 +149,9 @@ class DictionarySearchIndexServiceTest {
         int totalSynced = indexService.syncPendingRows();
 
         assertEquals(2, totalSynced);
-        assertEquals("di lai; an uong", pending.getMeaningsAscii());
+        assertEquals("di lai; an uong", pending.getMeaningsViAscii());
+        assertEquals("消しごむ", pending.getFormsKanaNorm());
+        assertEquals("けしごむ", pending.getReadingsKanaNorm());
         assertTrue(pending.getAsciiSynced());
 
         @SuppressWarnings("unchecked")

@@ -84,5 +84,109 @@ class JapaneseDeinflectorTest {
         List<String> rootsAdjNaNi = deinflector.deinflect("便利に");
         assertTrue(rootsAdjNaNi.contains("便利"));
     }
+
+    @Test
+    @DisplayName("Deinflects progressive, contracted, and auxiliary te-forms")
+    void testDeinflectProgressiveAndTeAuxiliaries() {
+        assertTrue(deinflector.deinflect("食べている").contains("食べる"));
+        assertTrue(deinflector.deinflect("食べていた").contains("食べる"));
+        assertTrue(deinflector.deinflect("食べてる").contains("食べる"));
+        assertTrue(deinflector.deinflect("食べてた").contains("食べる"));
+        assertTrue(deinflector.deinflect("食べています").contains("食べる"));
+        assertTrue(deinflector.deinflect("飲んでる").contains("飲む"));
+        assertTrue(deinflector.deinflect("飲んでいます").contains("飲む"));
+
+        assertTrue(deinflector.deinflect("食べちゃう").contains("食べる"));
+        assertTrue(deinflector.deinflect("食べちゃった").contains("食べる"));
+        assertTrue(deinflector.deinflect("飲んじゃう").contains("飲む"));
+        assertTrue(deinflector.deinflect("飲んじゃった").contains("飲む"));
+
+        assertTrue(deinflector.deinflect("食べてみる").contains("食べる"));
+        assertTrue(deinflector.deinflect("食べてみた").contains("食べる"));
+        assertTrue(deinflector.deinflect("食べておく").contains("食べる"));
+        assertTrue(deinflector.deinflect("書いといた").contains("書く"));
+        assertTrue(deinflector.deinflect("書いてある").contains("書く"));
+    }
+
+    @Test
+    @DisplayName("Deinflects Godan and Ichidan potential, passive, and causative forms")
+    void testDeinflectPotentialPassiveCausative() {
+        assertTrue(deinflector.deinflect("読める").contains("読む"));
+        assertTrue(deinflector.deinflect("書ける").contains("書く"));
+        assertTrue(deinflector.deinflect("話せる").contains("話す"));
+        assertTrue(deinflector.deinflect("買える").contains("買う"));
+
+        assertTrue(deinflector.deinflect("書かれる").contains("書く"));
+        assertTrue(deinflector.deinflect("待たれる").contains("待つ"));
+        assertTrue(deinflector.deinflect("買われる").contains("買う"));
+
+        assertTrue(deinflector.deinflect("読ませる").contains("読む"));
+        assertTrue(deinflector.deinflect("書かせる").contains("書く"));
+        assertTrue(deinflector.deinflect("買わせる").contains("買う"));
+
+        assertTrue(deinflector.deinflect("飲まされる").contains("飲む"));
+        assertTrue(deinflector.deinflect("書かされる").contains("書く"));
+
+        assertTrue(deinflector.deinflect("食べられる").contains("食べる"));
+        assertTrue(deinflector.deinflect("食べれる").contains("食べる"));
+        assertTrue(deinflector.deinflect("食べさせる").contains("食べる"));
+    }
+
+    @Test
+    @DisplayName("Deinflects conditional, volitional, and imperative forms")
+    void testDeinflectConditionalVolitionalImperative() {
+        assertTrue(deinflector.deinflect("食べたら").contains("食べる"));
+        assertTrue(deinflector.deinflect("飲んだら").contains("飲む"));
+        assertTrue(deinflector.deinflect("高かったら").contains("高い"));
+        assertTrue(deinflector.deinflect("飲めば").contains("飲む"));
+        assertTrue(deinflector.deinflect("高ければ").contains("高い"));
+
+        assertTrue(deinflector.deinflect("飲もう").contains("飲む"));
+        assertTrue(deinflector.deinflect("行こう").contains("行く"));
+        assertTrue(deinflector.deinflect("買おう").contains("買う"));
+
+        assertTrue(deinflector.deinflect("飲め").contains("飲む"));
+        assertTrue(deinflector.deinflect("食べろ").contains("食べる"));
+        assertTrue(deinflector.deinflect("しろ").contains("する"));
+        assertTrue(deinflector.deinflect("こい").contains("くる"));
+        assertTrue(deinflector.deinflect("来い").contains("来る"));
+    }
+
+    @Test
+    @DisplayName("Deinflects multi-step conjugated chains via BFS")
+    void testDeinflectMultiStepChains() {
+        assertTrue(deinflector.deinflect("食べさせられた").contains("食べる"));
+        assertTrue(deinflector.deinflect("食べさせられなかった").contains("食べる"));
+        assertTrue(deinflector.deinflect("飲みたくなかった").contains("飲む"));
+        assertTrue(deinflector.deinflect("話せなかった").contains("話す"));
+        assertTrue(deinflector.deinflect("読めませんでした").contains("読む"));
+        assertTrue(deinflector.deinflect("書かれなかった").contains("書く"));
+        assertTrue(deinflector.deinflect("勉強できなかった").contains("勉強する"));
+        assertTrue(deinflector.deinflect("勉強していました").contains("勉強する"));
+        assertTrue(deinflector.deinflect("来られなかった").contains("来る"));
+        assertTrue(deinflector.deinflect("こられませんでした").contains("くる"));
+    }
+
+    @Test
+    @DisplayName("Deinflects Katakana inputs and preserves Katakana loanword stems")
+    void testDeinflectKatakanaAndLoanwords() {
+        assertTrue(deinflector.deinflect("タベマシタ").contains("たべる"));
+        assertTrue(deinflector.deinflect("ノンダ").contains("のむ"));
+        assertTrue(deinflector.deinflect("サボった").contains("サボる"));
+        assertTrue(deinflector.deinflect("ググってる").contains("ググる"));
+        assertTrue(deinflector.deinflect("コピーした").contains("コピーする"));
+    }
+
+    @Test
+    @DisplayName("Handles short inputs and avoids duplicates or self-inclusion")
+    void testDeinflectGuards() {
+        assertTrue(deinflector.deinflect(null).isEmpty());
+        assertTrue(deinflector.deinflect("").isEmpty());
+        assertTrue(deinflector.deinflect("あ").isEmpty());
+
+        List<String> results = deinflector.deinflect("食べた");
+        assertFalse(results.contains("食べた"));
+        assertTrue(results.size() == results.stream().distinct().count());
+    }
 }
 

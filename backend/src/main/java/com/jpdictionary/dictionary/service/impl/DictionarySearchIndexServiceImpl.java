@@ -11,6 +11,7 @@ import com.jpdictionary.dictionary.enums.PosCategory;
 import com.jpdictionary.dictionary.repository.DictionaryEntryRepository;
 import com.jpdictionary.dictionary.repository.DictionarySearchIndexRepository;
 import com.jpdictionary.dictionary.service.DictionarySearchIndexService;
+import com.jpdictionary.dictionary.service.util.JapaneseKanaNormalizer;
 import com.jpdictionary.dictionary.service.util.VietnameseTextNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -80,7 +81,9 @@ public class DictionarySearchIndexServiceImpl implements DictionarySearchIndexSe
                 break;
             }
             for (DictionarySearchIndex row : pendingAscii) {
-                row.setMeaningsAscii(VietnameseTextNormalizer.toAsciiFolded(row.getMeaningsText()));
+                row.setFormsKanaNorm(JapaneseKanaNormalizer.toHiragana(row.getFormsText()));
+                row.setReadingsKanaNorm(JapaneseKanaNormalizer.toHiragana(row.getReadingsText()));
+                row.setMeaningsViAscii(VietnameseTextNormalizer.toAsciiFolded(row.getMeaningsViText()));
                 row.setAsciiSynced(Boolean.TRUE);
                 row.setMeiliSynced(Boolean.FALSE);
                 row.setMeiliSyncedAt(null);
@@ -140,10 +143,13 @@ public class DictionarySearchIndexServiceImpl implements DictionarySearchIndexSe
 
         String formsText = joinUniqueValues(entry.getForms(), DictionaryForm::getWrittenForm);
         String readingsText = joinUniqueValues(entry.getReadings(), DictionaryReading::getReading);
+        String formsKanaNorm = JapaneseKanaNormalizer.toHiragana(formsText);
+        String readingsKanaNorm = JapaneseKanaNormalizer.toHiragana(readingsText);
         String romajiText = joinUniqueValues(entry.getReadings(), DictionaryReading::getRomaji);
         String primaryMeaning = resolvePrimaryMeaning(entry.getSenses());
-        String meaningsText = joinAllMeanings(entry.getSenses());
-        String meaningsAscii = VietnameseTextNormalizer.toAsciiFolded(meaningsText);
+        String meaningsViText = joinMeaningsByLanguage(entry.getSenses(), "vi");
+        String meaningsViAscii = VietnameseTextNormalizer.toAsciiFolded(meaningsViText);
+        String meaningsEnText = joinMeaningsByLanguage(entry.getSenses(), "en");
         int posMask = computePosMask(entry.getSenses());
 
         return DictionarySearchIndex.builder()
@@ -157,9 +163,12 @@ public class DictionarySearchIndexServiceImpl implements DictionarySearchIndexSe
                 .primaryMeaning(truncate(primaryMeaning, MAX_PRIMARY_MEANING_LEN))
                 .formsText(formsText)
                 .readingsText(readingsText)
+                .formsKanaNorm(formsKanaNorm)
+                .readingsKanaNorm(readingsKanaNorm)
                 .romajiText(romajiText)
-                .meaningsText(meaningsText)
-                .meaningsAscii(meaningsAscii)
+                .meaningsViText(meaningsViText)
+                .meaningsViAscii(meaningsViAscii)
+                .meaningsEnText(meaningsEnText)
                 .asciiSynced(Boolean.TRUE)
                 .meiliSynced(Boolean.FALSE)
                 .meiliSyncedAt(null)
@@ -228,22 +237,27 @@ public class DictionarySearchIndexServiceImpl implements DictionarySearchIndexSe
         return list;
     }
 
-    private String joinAllMeanings(List<DictionarySense> senses) {
+    private String joinMeaningsByLanguage(List<DictionarySense> senses, String languageCode) {
         if (senses == null || senses.isEmpty()) {
             return "";
         }
-        Set<String> all = new LinkedHashSet<>();
+        Set<String> collected = new LinkedHashSet<>();
         for (DictionarySense sense : senses) {
-            if (sense.getGlosses() == null) {
-                continue;
-            }
-            for (SenseGloss gloss : sense.getGlosses()) {
-                if (gloss.getMeaning() != null && !gloss.getMeaning().isBlank()) {
-                    all.add(gloss.getMeaning().trim());
-                }
+            collectSenseGlosses(sense, languageCode, collected);
+        }
+        return String.join("; ", collected);
+    }
+
+    private void collectSenseGlosses(DictionarySense sense, String languageCode, Set<String> target) {
+        if (sense.getGlosses() == null) {
+            return;
+        }
+        for (SenseGloss gloss : sense.getGlosses()) {
+            if (languageCode.equalsIgnoreCase(gloss.getLanguageCode())
+                    && gloss.getMeaning() != null && !gloss.getMeaning().isBlank()) {
+                target.add(gloss.getMeaning().trim());
             }
         }
-        return String.join("; ", all);
     }
 
     private int computePosMask(List<DictionarySense> senses) {

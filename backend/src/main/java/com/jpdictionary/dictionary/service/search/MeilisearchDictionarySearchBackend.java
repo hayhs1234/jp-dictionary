@@ -7,6 +7,7 @@ import com.jpdictionary.dictionary.service.deinflect.JapaneseDeinflector;
 import com.jpdictionary.dictionary.service.search.meilisearch.MeilisearchClient;
 import com.jpdictionary.dictionary.service.search.meilisearch.MeilisearchSearchRequest;
 import com.jpdictionary.dictionary.service.search.meilisearch.MeilisearchSearchResponse;
+import com.jpdictionary.dictionary.service.util.JapaneseKanaNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -15,8 +16,10 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -31,7 +34,8 @@ import java.util.Set;
 public class MeilisearchDictionarySearchBackend implements DictionarySearchBackend {
 
     private static final double HIGH_CONFIDENCE_SCORE = 0.85;
-    private static final int MAX_DEINFLECT_QUERIES = 6;
+    private static final int MAX_DEINFLECT_QUERIES = 12;
+    private static final int MAX_SEARCH_WINDOW = 200;
     private static final List<String> SUGGESTION_ATTRIBUTES = List.of(
             "id", "primaryForm", "primaryReading", "primaryRomaji", "primaryMeaning", "jlptLevel"
     );
@@ -42,15 +46,18 @@ public class MeilisearchDictionarySearchBackend implements DictionarySearchBacke
     private final JapaneseDeinflector deinflector;
 
     @Override
-    public List<Long> searchEntryIds(String query, Byte jlptLevel, PosCategory category, int limit) {
+    public SearchPageResult searchEntryIds(
+            String query, Byte jlptLevel, PosCategory category, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, size);
         String cleanQuery = (query != null) ? query.trim() : "";
         try {
-            return executeMeilisearchEntryIdSearch(cleanQuery, jlptLevel, category, limit);
+            return executeMeilisearchEntryIdSearch(cleanQuery, jlptLevel, category, safePage, safeSize);
         } catch (Exception ex) {
             if (properties.isFallbackOnError()) {
                 log.warn("Meilisearch search failed for query '{}', falling back to MySQL: {}",
                         cleanQuery, ex.getMessage());
-                return mySqlFallback.searchEntryIds(query, jlptLevel, category, limit);
+                return mySqlFallback.searchEntryIds(query, jlptLevel, category, safePage, safeSize);
             }
             throw ex;
         }
@@ -63,13 +70,17 @@ public class MeilisearchDictionarySearchBackend implements DictionarySearchBacke
             return Collections.emptyList();
         }
         try {
-            MeilisearchSearchRequest request = MeilisearchSearchRequest.builder()
-                    .q(cleanQuery)
-                    .limit(limit)
-                    .attributesToRetrieve(SUGGESTION_ATTRIBUTES)
-                    .build();
-            MeilisearchSearchResponse response = meilisearchClient.search(request);
-            return mapHitsToSuggestions(response, limit);
+            Map<Long, SuggestionDto> ordered = new LinkedHashMap<>();
+            addSuggestionsForTerm(ordered, cleanQuery, limit);
+            if (ordered.size() < limit) {
+                for (String variant : JapaneseKanaNormalizer.buildKanaOnlyVariants(cleanQuery)) {
+                    if (ordered.size() >= limit) {
+                        break;
+                    }
+                    addSuggestionsForTerm(ordered, variant, limit - ordered.size());
+                }
+            }
+            return new ArrayList<>(ordered.values());
         } catch (Exception ex) {
             if (properties.isFallbackOnError()) {
                 log.warn("Meilisearch suggest failed for query '{}', falling back to MySQL: {}",
@@ -80,46 +91,90 @@ public class MeilisearchDictionarySearchBackend implements DictionarySearchBacke
         }
     }
 
-    private List<Long> executeMeilisearchEntryIdSearch(
-            String cleanQuery, Byte jlptLevel, PosCategory category, int limit) {
+    private SearchPageResult executeMeilisearchEntryIdSearch(
+            String cleanQuery, Byte jlptLevel, PosCategory category, int page, int size) {
         String filter = buildFilterExpression(jlptLevel, category);
+        int offset = page * size;
         if (cleanQuery.isEmpty()) {
             MeilisearchSearchRequest filterRequest = MeilisearchSearchRequest.builder()
                     .q("")
                     .filter(filter)
                     .sort(List.of("frequencyRank:asc", "jlptLevel:desc"))
-                    .limit(limit)
+                    .offset(offset)
+                    .limit(size)
                     .attributesToRetrieve(List.of("id"))
                     .build();
-            return extractIds(meilisearchClient.search(filterRequest), limit);
+            MeilisearchSearchResponse response = meilisearchClient.search(filterRequest);
+            List<Long> ids = extractIds(response, size);
+            return new SearchPageResult(ids, resolveTotalHits(response, offset + ids.size()));
         }
 
-        List<String> roots = collectLimitedRoots(cleanQuery);
-        if (roots.isEmpty()) {
+        List<String> expandedTerms = collectExpandedTerms(cleanQuery);
+        if (expandedTerms.isEmpty()) {
             MeilisearchSearchRequest request = MeilisearchSearchRequest.builder()
                     .q(cleanQuery)
                     .filter(filter)
-                    .limit(limit)
+                    .offset(offset)
+                    .limit(size)
                     .attributesToRetrieve(List.of("id"))
                     .showRankingScore(Boolean.TRUE)
                     .build();
-            return extractIds(meilisearchClient.search(request), limit);
+            MeilisearchSearchResponse response = meilisearchClient.search(request);
+            List<Long> ids = extractIds(response, size);
+            return new SearchPageResult(ids, resolveTotalHits(response, offset + ids.size()));
         }
 
-        List<MeilisearchSearchRequest> queries = buildMultiSearchQueries(cleanQuery, roots, filter, limit);
+        int windowLimit = Math.min(Math.max(offset + size, MAX_SEARCH_WINDOW), MAX_SEARCH_WINDOW);
+        List<MeilisearchSearchRequest> queries =
+                buildMultiSearchQueries(cleanQuery, expandedTerms, filter, windowLimit);
         MeilisearchSearchResponse.MultiSearchResponse multiResponse = meilisearchClient.multiSearch(queries);
-        return mergeMultiSearchIds(multiResponse, limit);
+        List<Long> mergedIds = mergeMultiSearchIds(multiResponse, windowLimit);
+        if (offset >= mergedIds.size()) {
+            return new SearchPageResult(Collections.emptyList(), mergedIds.size());
+        }
+        int end = Math.min(offset + size, mergedIds.size());
+        return new SearchPageResult(new ArrayList<>(mergedIds.subList(offset, end)), mergedIds.size());
     }
 
-    private List<String> collectLimitedRoots(String query) {
-        if (deinflector == null) {
+    private long resolveTotalHits(MeilisearchSearchResponse response, long fallback) {
+        if (response == null) {
+            return fallback;
+        }
+        if (response.getTotalHits() != null) {
+            return response.getTotalHits();
+        }
+        if (response.getEstimatedTotalHits() != null) {
+            return response.getEstimatedTotalHits();
+        }
+        return fallback;
+    }
+
+    private void addSuggestionsForTerm(Map<Long, SuggestionDto> ordered, String term, int limit) {
+        MeilisearchSearchRequest request = MeilisearchSearchRequest.builder()
+                .q(term)
+                .limit(limit)
+                .attributesToRetrieve(SUGGESTION_ATTRIBUTES)
+                .build();
+        MeilisearchSearchResponse response = meilisearchClient.search(request);
+        for (SuggestionDto dto : mapHitsToSuggestions(response, limit)) {
+            ordered.putIfAbsent(dto.getId(), dto);
+        }
+    }
+
+    private List<String> collectExpandedTerms(String query) {
+        Set<String> expanded = new LinkedHashSet<>(JapaneseKanaNormalizer.buildKanaOnlyVariants(query));
+        if (deinflector != null) {
+            List<String> roots = deinflector.deinflect(query);
+            if (roots != null) {
+                expanded.addAll(roots);
+            }
+        }
+        expanded.remove(query);
+        if (expanded.isEmpty()) {
             return List.of();
         }
-        List<String> roots = deinflector.deinflect(query);
-        if (roots == null || roots.isEmpty()) {
-            return List.of();
-        }
-        return roots.size() <= MAX_DEINFLECT_QUERIES ? roots : roots.subList(0, MAX_DEINFLECT_QUERIES);
+        List<String> list = new ArrayList<>(expanded);
+        return list.size() <= MAX_DEINFLECT_QUERIES ? list : list.subList(0, MAX_DEINFLECT_QUERIES);
     }
 
     private List<MeilisearchSearchRequest> buildMultiSearchQueries(

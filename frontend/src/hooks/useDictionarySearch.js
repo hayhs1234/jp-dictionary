@@ -21,6 +21,8 @@ export default function useDictionarySearch({
   initialQuery = '',
   initialJlpt = 'all',
   initialType = 'all',
+  initialPage = 0,
+  pageSize = 20,
   defaultHistory = [],
   onSyncUrlParams = null,
 } = {}) {
@@ -28,6 +30,12 @@ export default function useDictionarySearch({
   const [selectedJlpt, setSelectedJlpt] = useState(initialJlpt);
   const [selectedType, setSelectedType] = useState(initialType);
   const [searchResults, setSearchResults] = useState([]);
+  const [pagination, setPagination] = useState({
+    page: Math.max(0, initialPage),
+    size: pageSize,
+    totalItems: 0,
+    totalPages: 0,
+  });
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [currentWord, setCurrentWord] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -44,6 +52,7 @@ export default function useDictionarySearch({
     query: initialQuery,
     jlpt: initialJlpt,
     type: initialType,
+    page: Math.max(0, initialPage),
   });
 
   const saveHistory = useCallback((term, tag = null) => {
@@ -129,15 +138,17 @@ export default function useDictionarySearch({
       const termToSearch = query !== undefined ? query : searchTerm;
       const jlptToUse = filters.jlpt !== undefined ? filters.jlpt : selectedJlpt;
       const typeToUse = filters.type !== undefined ? filters.type : selectedType;
+      const pageToUse = filters.page !== undefined ? Math.max(0, filters.page) : 0;
 
       lastSearchRef.current = {
         query: termToSearch,
         jlpt: jlptToUse,
         type: typeToUse,
+        page: pageToUse,
       };
 
       if (onSyncUrlParams && !filters.skipUrlSync) {
-        onSyncUrlParams(termToSearch, jlptToUse, typeToUse);
+        onSyncUrlParams(termToSearch, jlptToUse, typeToUse, pageToUse);
       }
 
       const searchSeq = ++searchRequestSeqRef.current;
@@ -145,24 +156,34 @@ export default function useDictionarySearch({
       setDetailError('');
       setIsLoading(true);
       try {
-        const results = await dictionaryService.search(
+        const pageData = await dictionaryService.search(
           {
             q: termToSearch,
             jlpt: jlptToUse,
             type: typeToUse,
+            page: pageToUse,
+            size: pageSize,
           },
           { throwOnError: true }
         );
 
         if (searchSeq !== searchRequestSeqRef.current) return;
 
-        if (results && results.length > 0) {
-          setSearchResults(results);
+        const items = Array.isArray(pageData?.items) ? pageData.items : [];
+        setPagination({
+          page: pageData?.page ?? pageToUse,
+          size: pageData?.size ?? pageSize,
+          totalItems: pageData?.totalItems ?? items.length,
+          totalPages: pageData?.totalPages ?? 0,
+        });
+
+        if (items.length > 0) {
+          setSearchResults(items);
           setSelectedIndex(0);
-          if (termToSearch.trim()) {
-            saveHistory(results[0].kanji || termToSearch, results[0].jlptLevel);
+          if (termToSearch.trim() && pageToUse === 0) {
+            saveHistory(items[0].kanji || termToSearch, items[0].jlptLevel);
           }
-          await loadWordDetail(results[0]);
+          await loadWordDetail(items[0]);
         } else {
           detailRequestSeqRef.current++;
           setSearchResults([]);
@@ -174,6 +195,7 @@ export default function useDictionarySearch({
         if (searchSeq === searchRequestSeqRef.current) {
           detailRequestSeqRef.current++;
           setSearchResults([]);
+          setPagination({ page: pageToUse, size: pageSize, totalItems: 0, totalPages: 0 });
           setSelectedIndex(0);
           setCurrentWord(null);
           setIsDetailLoading(false);
@@ -185,32 +207,44 @@ export default function useDictionarySearch({
         }
       }
     },
-    [searchTerm, selectedJlpt, selectedType, saveHistory, loadWordDetail, onSyncUrlParams]
+    [searchTerm, selectedJlpt, selectedType, pageSize, saveHistory, loadWordDetail, onSyncUrlParams]
   );
 
-  const syncCriteriaState = useCallback(({ q = '', jlpt = 'all', type = 'all' } = {}) => {
+  const syncCriteriaState = useCallback(({ q = '', jlpt = 'all', type = 'all', page = 0 } = {}) => {
+    const safePage = Math.max(0, page);
     setSearchTerm(q);
     setSelectedJlpt(jlpt);
     setSelectedType(type);
-    lastSearchRef.current = { query: q, jlpt, type };
+    setPagination((prev) => ({ ...prev, page: safePage }));
+    lastSearchRef.current = { query: q, jlpt, type, page: safePage };
   }, []);
 
   const clearResults = useCallback(() => {
     searchRequestSeqRef.current++;
     detailRequestSeqRef.current++;
     setSearchResults([]);
+    setPagination({ page: 0, size: pageSize, totalItems: 0, totalPages: 0 });
     setSelectedIndex(0);
     setCurrentWord(null);
     setSearchError('');
     setDetailError('');
     setIsLoading(false);
     setIsDetailLoading(false);
-  }, []);
+  }, [pageSize]);
 
   const retrySearch = useCallback(() => {
-    const { query, jlpt, type } = lastSearchRef.current;
-    return handleSearch(query, { jlpt, type });
+    const { query, jlpt, type, page } = lastSearchRef.current;
+    return handleSearch(query, { jlpt, type, page });
   }, [handleSearch]);
+
+  const handlePageChange = useCallback(
+    (nextPage) => {
+      const safePage = Math.max(0, nextPage);
+      const { query, jlpt, type } = lastSearchRef.current;
+      return handleSearch(query, { jlpt, type, page: safePage });
+    },
+    [handleSearch]
+  );
 
   const retryWordDetail = useCallback(() => {
     const selected = searchResults[selectedIndex] || currentWord;
@@ -254,6 +288,7 @@ export default function useDictionarySearch({
     selectedJlpt,
     selectedType,
     searchResults,
+    pagination,
     selectedIndex,
     currentWord,
     isLoading,
@@ -272,6 +307,7 @@ export default function useDictionarySearch({
     handleSelectIndex,
     handleJlptChange,
     handleTypeChange,
+    handlePageChange,
   };
 }
 

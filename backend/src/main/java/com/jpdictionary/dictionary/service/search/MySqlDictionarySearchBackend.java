@@ -5,6 +5,7 @@ import com.jpdictionary.dictionary.enums.PosCategory;
 import com.jpdictionary.dictionary.repository.DictionaryEntryRepository;
 import com.jpdictionary.dictionary.repository.DictionarySearchIndexRepository;
 import com.jpdictionary.dictionary.service.deinflect.JapaneseDeinflector;
+import com.jpdictionary.dictionary.service.util.JapaneseKanaNormalizer;
 import com.jpdictionary.dictionary.service.util.VietnameseTextNormalizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -25,48 +26,159 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class MySqlDictionarySearchBackend implements DictionarySearchBackend {
 
+    private static final int MAX_SEARCH_WINDOW = 200;
+
+    private record MeaningPatterns(
+            String phraseWord,
+            String asciiPhraseWord,
+            String phrasePrefix,
+            String token1Word,
+            String token2Word
+    ) {
+    }
+
     private final DictionaryEntryRepository entryRepository;
     private final DictionarySearchIndexRepository searchIndexRepository;
     private final JapaneseDeinflector deinflector;
 
     @Override
-    public List<Long> searchEntryIds(String query, Byte jlptLevel, PosCategory category, int limit) {
+    public SearchPageResult searchEntryIds(
+            String query, Byte jlptLevel, PosCategory category, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, size);
+        int offset = safePage * safeSize;
         String cleanQuery = (query != null) ? query.trim() : "";
         Integer posMask = toPosMask(category);
         if (cleanQuery.isEmpty()) {
-            List<Long> filterIds = searchIndexRepository.findIdsByFilters(jlptLevel, posMask, limit);
-            return filterIds != null ? filterIds : Collections.emptyList();
+            return searchFilterOnlyPage(jlptLevel, posMask, safeSize, offset);
         }
 
+        List<Long> allIds = collectKeywordMatchIds(cleanQuery, jlptLevel, category, posMask, offset + safeSize);
+        if (offset >= allIds.size()) {
+            return new SearchPageResult(Collections.emptyList(), allIds.size());
+        }
+        int end = Math.min(offset + safeSize, allIds.size());
+        return new SearchPageResult(new ArrayList<>(allIds.subList(offset, end)), allIds.size());
+    }
+
+    private SearchPageResult searchFilterOnlyPage(
+            Byte jlptLevel, Integer posMask, int size, int offset) {
+        long totalItems = searchIndexRepository.countIdsByFilters(jlptLevel, posMask);
+        if (totalItems <= 0 || offset >= totalItems) {
+            return new SearchPageResult(Collections.emptyList(), totalItems);
+        }
+        List<Long> filterIds = searchIndexRepository.findIdsByFilters(jlptLevel, posMask, size, offset);
+        return new SearchPageResult(filterIds != null ? filterIds : Collections.emptyList(), totalItems);
+    }
+
+    private List<Long> collectKeywordMatchIds(
+            String cleanQuery, Byte jlptLevel, PosCategory category, Integer posMask, int requestedEnd) {
+        int limit = Math.min(Math.max(requestedEnd, MAX_SEARCH_WINDOW), MAX_SEARCH_WINDOW);
         String posName = toPosName(category);
         Set<Long> orderedIds = new LinkedHashSet<>();
+        List<String> kanaVariants = JapaneseKanaNormalizer.buildKanaOnlyVariants(cleanQuery);
+        boolean allowRomaji = VietnameseTextNormalizer.isPureAscii(cleanQuery);
 
-        // Tier 1: Exact match via B-Tree on forms & readings (covers secondary forms/readings)
+        // Tier 1: Exact match via B-Tree on forms & readings (original first, then Kana variants)
         addIdsUpToLimit(
                 orderedIds,
-                entryRepository.findExactMatchIdsByTerms(List.of(cleanQuery), jlptLevel, posName, limit),
+                entryRepository.findExactMatchIdsByTerms(List.of(cleanQuery), allowRomaji, jlptLevel, posName, limit),
                 limit
         );
-
-        // Tier 2: De-inflection batch lookup
-        appendDeinflectedIds(orderedIds, cleanQuery, jlptLevel, posName, limit);
-
-        // Tier 3: Prefix match on flattened dictionary_search_index
-        if (orderedIds.size() < limit) {
-            String prefixPattern = escapeLikeWildcards(cleanQuery) + "%";
+        if (orderedIds.size() < limit && !kanaVariants.isEmpty()) {
             addIdsUpToLimit(
                     orderedIds,
-                    searchIndexRepository.findPrefixMatchIds(prefixPattern, jlptLevel, posMask, limit),
+                    entryRepository.findExactMatchIdsByTerms(kanaVariants, false, jlptLevel, posName, limit),
                     limit
             );
         }
 
+        // Tier 2: De-inflection batch lookup
+        appendDeinflectedIds(orderedIds, cleanQuery, jlptLevel, posName, limit);
+
+        // Tier 3: Prefix match on B-Tree form/reading/romaji indexes
+        appendPrefixIds(orderedIds, cleanQuery, allowRomaji, kanaVariants, jlptLevel, posMask, limit);
+
+        // Tier 3.5: Exact / whole-word Vietnamese gloss match (before ngram substring fallback)
+        appendVietnameseMeaningIds(orderedIds, cleanQuery, allowRomaji, jlptLevel, posMask, limit);
+
         // Tier 4: FULLTEXT (ngram) for >= 2 chars or LIKE fallback for 1-char queries
-        if (orderedIds.size() < limit) {
-            appendFulltextOrSingleCharIds(orderedIds, cleanQuery, jlptLevel, posMask, limit);
-        }
+        appendTier4Ids(orderedIds, cleanQuery, allowRomaji, kanaVariants, jlptLevel, posMask, limit);
 
         return new ArrayList<>(orderedIds);
+    }
+
+    private void appendPrefixIds(
+            Set<Long> orderedIds,
+            String cleanQuery,
+            boolean allowRomaji,
+            List<String> kanaVariants,
+            Byte jlptLevel,
+            Integer posMask,
+            int limit
+    ) {
+        if (orderedIds.size() >= limit) {
+            return;
+        }
+        String prefixPattern = escapeLikeWildcards(cleanQuery) + "%";
+        addIdsUpToLimit(
+                orderedIds,
+                searchIndexRepository.findPrefixMatchIds(prefixPattern, allowRomaji, jlptLevel, posMask, limit),
+                limit
+        );
+        for (String variant : kanaVariants) {
+            if (orderedIds.size() >= limit) {
+                return;
+            }
+            String variantPattern = escapeLikeWildcards(variant) + "%";
+            addIdsUpToLimit(
+                    orderedIds,
+                    searchIndexRepository.findPrefixMatchIds(variantPattern, false, jlptLevel, posMask, limit),
+                    limit
+            );
+        }
+    }
+
+    private void appendVietnameseMeaningIds(
+            Set<Long> orderedIds,
+            String cleanQuery,
+            boolean allowAsciiMeaning,
+            Byte jlptLevel,
+            Integer posMask,
+            int limit
+    ) {
+        if (orderedIds.size() >= limit || !isEligibleForVietnameseGlossTier(cleanQuery)) {
+            return;
+        }
+        MeaningPatterns p = buildMeaningPatterns(cleanQuery);
+        addIdsUpToLimit(
+                orderedIds,
+                searchIndexRepository.findVietnameseMeaningMatchIds(
+                        p.phraseWord(), p.asciiPhraseWord(), p.phrasePrefix(),
+                        p.token1Word(), p.token2Word(), allowAsciiMeaning, jlptLevel, posMask, limit),
+                limit
+        );
+    }
+
+    private void appendTier4Ids(
+            Set<Long> orderedIds,
+            String cleanQuery,
+            boolean allowRomaji,
+            List<String> kanaVariants,
+            Byte jlptLevel,
+            Integer posMask,
+            int limit
+    ) {
+        if (orderedIds.size() >= limit) {
+            return;
+        }
+        appendFulltextOrSingleCharIds(orderedIds, cleanQuery, allowRomaji, jlptLevel, posMask, limit);
+        for (String variant : kanaVariants) {
+            if (orderedIds.size() >= limit) {
+                return;
+            }
+            appendFulltextOrSingleCharIds(orderedIds, variant, false, jlptLevel, posMask, limit);
+        }
     }
 
     private Integer toPosMask(PosCategory category) {
@@ -86,7 +198,7 @@ public class MySqlDictionarySearchBackend implements DictionarySearchBackend {
         if (!deinflectedRoots.isEmpty()) {
             addIdsUpToLimit(
                     orderedIds,
-                    entryRepository.findExactMatchIdsByTerms(deinflectedRoots, jlptLevel, posName, limit),
+                    entryRepository.findExactMatchIdsByTerms(deinflectedRoots, false, jlptLevel, posName, limit),
                     limit
             );
         }
@@ -100,66 +212,219 @@ public class MySqlDictionarySearchBackend implements DictionarySearchBackend {
         }
 
         Map<Long, SuggestionDto> ordered = new LinkedHashMap<>();
-        String prefixPattern = escapeLikeWildcards(cleanQuery) + "%";
-        addSuggestionRowsUpToLimit(
-                ordered,
-                searchIndexRepository.findSuggestionRowsPrefix(prefixPattern, limit),
-                limit
-        );
+        List<String> kanaVariants = JapaneseKanaNormalizer.buildKanaOnlyVariants(cleanQuery);
+        boolean allowRomaji = VietnameseTextNormalizer.isPureAscii(cleanQuery);
 
-        if (ordered.size() < limit) {
-            appendFulltextOrSingleCharSuggestions(ordered, cleanQuery, limit);
-        }
+        appendPrefixSuggestions(ordered, cleanQuery, allowRomaji, kanaVariants, limit);
+        appendVietnameseMeaningSuggestions(ordered, cleanQuery, allowRomaji, limit);
+        appendTier4Suggestions(ordered, cleanQuery, allowRomaji, kanaVariants, limit);
 
         return new ArrayList<>(ordered.values());
     }
 
-    private void appendFulltextOrSingleCharIds(
-            Set<Long> orderedIds, String query, Byte jlpt, Integer posMask, int limit) {
-        int cpLen = VietnameseTextNormalizer.codePointLength(query);
-        String booleanQuery = VietnameseTextNormalizer.toBooleanFulltextQuery(query);
-        if (cpLen >= 2 && !booleanQuery.isEmpty()) {
-            String asciiQuery = VietnameseTextNormalizer.toBooleanFulltextQuery(
-                    VietnameseTextNormalizer.toAsciiFolded(query));
-            String effectiveAscii = asciiQuery.isEmpty() ? booleanQuery : asciiQuery;
-            addIdsUpToLimit(
-                    orderedIds,
-                    searchIndexRepository.findFulltextMatchIds(booleanQuery, effectiveAscii, jlpt, posMask, limit),
+    private void appendPrefixSuggestions(
+            Map<Long, SuggestionDto> ordered,
+            String cleanQuery,
+            boolean allowRomaji,
+            List<String> kanaVariants,
+            int limit
+    ) {
+        String prefixPattern = escapeLikeWildcards(cleanQuery) + "%";
+        addSuggestionRowsUpToLimit(
+                ordered,
+                searchIndexRepository.findSuggestionRowsPrefix(prefixPattern, allowRomaji, limit),
+                limit
+        );
+        for (String variant : kanaVariants) {
+            if (ordered.size() >= limit) {
+                return;
+            }
+            String variantPattern = escapeLikeWildcards(variant) + "%";
+            addSuggestionRowsUpToLimit(
+                    ordered,
+                    searchIndexRepository.findSuggestionRowsPrefix(variantPattern, false, limit),
                     limit
             );
+        }
+    }
+
+    private void appendVietnameseMeaningSuggestions(
+            Map<Long, SuggestionDto> ordered,
+            String cleanQuery,
+            boolean allowAsciiMeaning,
+            int limit
+    ) {
+        if (ordered.size() >= limit || !isEligibleForVietnameseGlossTier(cleanQuery)) {
             return;
         }
-
-        String containsPattern = "%" + escapeLikeWildcards(query) + "%";
-        addIdsUpToLimit(
-                orderedIds,
-                searchIndexRepository.findSingleCharSubstringIds(containsPattern, jlpt, posMask, limit),
+        MeaningPatterns p = buildMeaningPatterns(cleanQuery);
+        addSuggestionRowsUpToLimit(
+                ordered,
+                searchIndexRepository.findSuggestionRowsVietnameseMeaning(
+                        p.phraseWord(), p.asciiPhraseWord(), p.phrasePrefix(),
+                        p.token1Word(), p.token2Word(), allowAsciiMeaning, limit),
                 limit
         );
     }
 
-    private void appendFulltextOrSingleCharSuggestions(
-            Map<Long, SuggestionDto> ordered, String cleanQuery, int limit) {
-        int cpLen = VietnameseTextNormalizer.codePointLength(cleanQuery);
-        String booleanQuery = VietnameseTextNormalizer.toBooleanFulltextQuery(cleanQuery);
-        if (cpLen >= 2 && !booleanQuery.isEmpty()) {
-            String asciiQuery = VietnameseTextNormalizer.toBooleanFulltextQuery(
-                    VietnameseTextNormalizer.toAsciiFolded(cleanQuery));
-            String effectiveAscii = asciiQuery.isEmpty() ? booleanQuery : asciiQuery;
-            addSuggestionRowsUpToLimit(
-                    ordered,
-                    searchIndexRepository.findSuggestionRowsFulltext(booleanQuery, effectiveAscii, limit),
+    private void appendTier4Suggestions(
+            Map<Long, SuggestionDto> ordered,
+            String cleanQuery,
+            boolean allowRomaji,
+            List<String> kanaVariants,
+            int limit
+    ) {
+        if (ordered.size() >= limit) {
+            return;
+        }
+        appendFulltextOrSingleCharSuggestions(ordered, cleanQuery, allowRomaji, limit);
+        for (String variant : kanaVariants) {
+            if (ordered.size() >= limit) {
+                return;
+            }
+            appendFulltextOrSingleCharSuggestions(ordered, variant, false, limit);
+        }
+    }
+
+    private void appendFulltextOrSingleCharIds(
+            Set<Long> orderedIds, String query, boolean allowRomaji, Byte jlpt, Integer posMask, int limit) {
+        int cpLen = VietnameseTextNormalizer.codePointLength(query);
+        String viBooleanQuery = VietnameseTextNormalizer.toBooleanFulltextQuery(query);
+        if (cpLen >= 2 && !viBooleanQuery.isEmpty()) {
+            String jpBooleanQuery = buildJpBooleanQuery(query, viBooleanQuery);
+            String effectiveAscii = buildEffectiveAsciiQuery(query, viBooleanQuery);
+            String shortTokenPattern = buildShortTokenPattern(query);
+            addIdsUpToLimit(
+                    orderedIds,
+                    searchIndexRepository.findFulltextMatchIds(
+                            jpBooleanQuery, viBooleanQuery, effectiveAscii, shortTokenPattern,
+                            allowRomaji, jlpt, posMask, limit),
                     limit
             );
             return;
         }
 
-        String containsPattern = "%" + escapeLikeWildcards(cleanQuery) + "%";
-        addSuggestionRowsUpToLimit(
-                ordered,
-                searchIndexRepository.findSuggestionRowsSingleChar(containsPattern, limit),
+        appendSingleCharIds(orderedIds, query, jlpt, posMask, limit);
+    }
+
+    private void appendSingleCharIds(
+            Set<Long> orderedIds, String query, Byte jlpt, Integer posMask, int limit) {
+        String containsPattern = "%" + escapeLikeWildcards(query) + "%";
+        if (VietnameseTextNormalizer.isSingleAsciiAlphanumeric(query)) {
+            String prefixPattern = escapeLikeWildcards(query) + "%";
+            addIdsUpToLimit(
+                    orderedIds,
+                    searchIndexRepository.findSingleCharRomajiIds(prefixPattern, containsPattern, jlpt, posMask, limit),
+                    limit
+            );
+            return;
+        }
+
+        String jpContainsPattern = "%" + escapeLikeWildcards(JapaneseKanaNormalizer.toHiragana(query)) + "%";
+        addIdsUpToLimit(
+                orderedIds,
+                searchIndexRepository.findSingleCharJpIds(jpContainsPattern, jlpt, posMask, limit),
                 limit
         );
+        if (orderedIds.size() < limit) {
+            String asciiContainsPattern =
+                    "%" + escapeLikeWildcards(VietnameseTextNormalizer.toAsciiFolded(query)) + "%";
+            addIdsUpToLimit(
+                    orderedIds,
+                    searchIndexRepository.findSingleCharMeaningIds(
+                            containsPattern, asciiContainsPattern, jlpt, posMask, limit),
+                    limit
+            );
+        }
+    }
+
+    private void appendFulltextOrSingleCharSuggestions(
+            Map<Long, SuggestionDto> ordered, String cleanQuery, boolean allowRomaji, int limit) {
+        int cpLen = VietnameseTextNormalizer.codePointLength(cleanQuery);
+        String viBooleanQuery = VietnameseTextNormalizer.toBooleanFulltextQuery(cleanQuery);
+        if (cpLen >= 2 && !viBooleanQuery.isEmpty()) {
+            String jpBooleanQuery = buildJpBooleanQuery(cleanQuery, viBooleanQuery);
+            String effectiveAscii = buildEffectiveAsciiQuery(cleanQuery, viBooleanQuery);
+            String shortTokenPattern = buildShortTokenPattern(cleanQuery);
+            addSuggestionRowsUpToLimit(
+                    ordered,
+                    searchIndexRepository.findSuggestionRowsFulltext(
+                            jpBooleanQuery, viBooleanQuery, effectiveAscii, shortTokenPattern, allowRomaji, limit),
+                    limit
+            );
+            return;
+        }
+
+        appendSingleCharSuggestions(ordered, cleanQuery, limit);
+    }
+
+    private boolean isEligibleForVietnameseGlossTier(String query) {
+        return VietnameseTextNormalizer.codePointLength(query) >= 2
+                && !JapaneseKanaNormalizer.containsJapanese(query);
+    }
+
+    private MeaningPatterns buildMeaningPatterns(String cleanQuery) {
+        String escapedPhrase = escapeLikeWildcards(cleanQuery);
+        String phraseWord = "% " + escapedPhrase + " %";
+        String asciiPhrase = escapeLikeWildcards(VietnameseTextNormalizer.toAsciiFolded(cleanQuery));
+        String asciiPhraseWord = "% " + asciiPhrase + " %";
+        String phrasePrefix = escapedPhrase + "%";
+
+        List<String> tokens = VietnameseTextNormalizer.extractMeaningTokens(cleanQuery);
+        String token1 = tokens.size() >= 2 ? "% " + escapeLikeWildcards(tokens.get(0)) + " %" : null;
+        String token2 = tokens.size() >= 2 ? "% " + escapeLikeWildcards(tokens.get(1)) + " %" : null;
+        return new MeaningPatterns(phraseWord, asciiPhraseWord, phrasePrefix, token1, token2);
+    }
+
+    private void appendSingleCharSuggestions(
+            Map<Long, SuggestionDto> ordered, String cleanQuery, int limit) {
+        String containsPattern = "%" + escapeLikeWildcards(cleanQuery) + "%";
+        if (VietnameseTextNormalizer.isSingleAsciiAlphanumeric(cleanQuery)) {
+            String prefixPattern = escapeLikeWildcards(cleanQuery) + "%";
+            addSuggestionRowsUpToLimit(
+                    ordered,
+                    searchIndexRepository.findSuggestionRowsSingleCharRomaji(prefixPattern, containsPattern, limit),
+                    limit
+            );
+            return;
+        }
+
+        String jpContainsPattern = "%" + escapeLikeWildcards(JapaneseKanaNormalizer.toHiragana(cleanQuery)) + "%";
+        addSuggestionRowsUpToLimit(
+                ordered,
+                searchIndexRepository.findSuggestionRowsSingleCharJp(jpContainsPattern, limit),
+                limit
+        );
+        if (ordered.size() < limit) {
+            String asciiContainsPattern =
+                    "%" + escapeLikeWildcards(VietnameseTextNormalizer.toAsciiFolded(cleanQuery)) + "%";
+            addSuggestionRowsUpToLimit(
+                    ordered,
+                    searchIndexRepository.findSuggestionRowsSingleCharMeaning(
+                            containsPattern, asciiContainsPattern, limit),
+                    limit
+            );
+        }
+    }
+
+    private String buildJpBooleanQuery(String query, String fallbackQuery) {
+        String hira = JapaneseKanaNormalizer.toHiragana(query);
+        String jpQuery = VietnameseTextNormalizer.toBooleanFulltextQuery(hira);
+        return jpQuery.isEmpty() ? fallbackQuery : jpQuery;
+    }
+
+    private String buildEffectiveAsciiQuery(String query, String fallbackQuery) {
+        String asciiQuery = VietnameseTextNormalizer.toBooleanFulltextQuery(
+                VietnameseTextNormalizer.toAsciiFolded(query));
+        return asciiQuery.isEmpty() ? fallbackQuery : asciiQuery;
+    }
+
+    private String buildShortTokenPattern(String query) {
+        List<String> singleTokens = VietnameseTextNormalizer.extractSingleCharTokens(query);
+        if (singleTokens.isEmpty()) {
+            return null;
+        }
+        return "%" + escapeLikeWildcards(singleTokens.get(0)) + "%";
     }
 
     private void addIdsUpToLimit(Set<Long> target, List<Long> candidates, int limit) {

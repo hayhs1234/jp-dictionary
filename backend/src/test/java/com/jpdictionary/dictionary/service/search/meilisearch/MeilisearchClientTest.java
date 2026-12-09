@@ -54,6 +54,9 @@ class MeilisearchClientTest {
         mockServer.expect(requestTo("http://localhost:7700/indexes/dictionary_entries/settings"))
                 .andExpect(method(HttpMethod.PATCH))
                 .andExpect(content().string(containsString("\"jpn\"")))
+                .andExpect(content().string(containsString("\"meaningsViText\"")))
+                .andExpect(content().string(containsString("\"meaningsEnText\"")))
+                .andExpect(content().string(containsString("\"formsKanaNorm\"")))
                 .andExpect(content().string(containsString("\"frequencyRank:asc\"")))
                 .andExpect(content().string(containsString("\"disableOnAttributes\":[\"primaryForm\"]")))
                 .andRespond(withSuccess("{\"taskUid\":2,\"status\":\"enqueued\"}", MediaType.APPLICATION_JSON));

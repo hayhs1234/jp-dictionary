@@ -82,9 +82,12 @@ class MeilisearchSyncServiceTest {
                 .primaryMeaning("thành công")
                 .formsText("成功")
                 .readingsText("せいこう")
+                .formsKanaNorm("成功")
+                .readingsKanaNorm("せいこう")
                 .romajiText("seikou")
-                .meaningsText("thành công")
-                .meaningsAscii("thanh cong")
+                .meaningsViText("thành công")
+                .meaningsViAscii("thanh cong")
+                .meaningsEnText("success")
                 .meiliSynced(false)
                 .build();
 
@@ -105,7 +108,9 @@ class MeilisearchSyncServiceTest {
         assertEquals(21L, doc.getId());
         assertEquals(List.of("NOUN", "VERB"), doc.getPosCategories());
         assertEquals(999_999, doc.getFrequencyRank());
-        assertEquals("thanh cong", doc.getMeaningsAscii());
+        assertEquals("thành công", doc.getMeaningsViText());
+        assertEquals("thanh cong", doc.getMeaningsViAscii());
+        assertEquals("success", doc.getMeaningsEnText());
 
         verify(searchIndexRepository).markMeiliSynced(eq(List.of(21L)), any(LocalDateTime.class));
         verify(searchCache).clear();

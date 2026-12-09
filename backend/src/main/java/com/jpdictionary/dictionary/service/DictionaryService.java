@@ -4,13 +4,13 @@ import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
 import com.jpdictionary.dictionary.dto.KanjiPageDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
-import com.jpdictionary.dictionary.dto.WordSummaryDto;
+import com.jpdictionary.dictionary.dto.WordPageDto;
 
 import java.util.List;
 
 public interface DictionaryService {
 
-    List<WordSummaryDto> search(String query, String jlpt, String type);
+    WordPageDto search(String query, String jlpt, String type, int page, int size);
 
     WordDetailDto getWordDetail(Long id);
 

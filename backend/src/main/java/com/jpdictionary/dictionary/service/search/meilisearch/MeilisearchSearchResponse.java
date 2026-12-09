@@ -17,6 +17,13 @@ public class MeilisearchSearchResponse {
 
     private List<Hit> hits;
     private Long processingTimeMs;
+    private Long estimatedTotalHits;
+    private Long totalHits;
+
+    public MeilisearchSearchResponse(List<Hit> hits, Long processingTimeMs) {
+        this.hits = hits;
+        this.processingTimeMs = processingTimeMs;
+    }
 
     @Data
     @Builder

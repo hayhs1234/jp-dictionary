@@ -10,6 +10,7 @@ import com.jpdictionary.dictionary.dto.KanjiPageDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.SynonymDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
+import com.jpdictionary.dictionary.dto.WordPageDto;
 import com.jpdictionary.dictionary.dto.WordSenseDto;
 import com.jpdictionary.dictionary.dto.WordSummaryDto;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
@@ -51,6 +52,8 @@ import java.util.stream.Collectors;
 public class DictionaryServiceImpl implements DictionaryService {
 
     private static final int DEFAULT_SEARCH_LIMIT = 20;
+    private static final int MAX_SEARCH_PAGE_SIZE = 50;
+    private static final int MAX_CACHED_SEARCH_PAGE = 20;
     private static final int DEFAULT_SUGGESTION_LIMIT = 8;
     private static final int DEFAULT_KANJI_PAGE_SIZE = 24;
     private static final int MAX_KANJI_PAGE_SIZE = 60;
@@ -72,25 +75,37 @@ public class DictionaryServiceImpl implements DictionaryService {
             cacheNames = CacheConfig.WORD_SEARCH,
             key = "(#query == null ? '' : #query.trim().toLowerCase()) + '|' "
                     + "+ (#jlpt == null ? 'all' : #jlpt.trim().toUpperCase()) + '|' "
-                    + "+ (#type == null ? 'all' : #type.trim().toLowerCase())",
-            condition = "(#query != null && !#query.trim().isEmpty()) "
+                    + "+ (#type == null ? 'all' : #type.trim().toLowerCase()) + '|' "
+                    + "+ (#page < 0 ? 0 : #page) + '|' "
+                    + "+ (#size <= 0 ? 20 : (#size > 50 ? 50 : #size))",
+            condition = "#page >= 0 && #page <= 20 && ("
+                    + "(#query != null && !#query.trim().isEmpty()) "
                     + "|| (#jlpt != null && !#jlpt.trim().isEmpty() && !#jlpt.equalsIgnoreCase('all')) "
-                    + "|| (#type != null && !#type.trim().isEmpty() && !#type.equalsIgnoreCase('all'))"
+                    + "|| (#type != null && !#type.trim().isEmpty() && !#type.equalsIgnoreCase('all')))"
     )
-    public List<WordSummaryDto> search(String query, String jlpt, String type) {
+    public WordPageDto search(String query, String jlpt, String type, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = size <= 0 ? DEFAULT_SEARCH_LIMIT : Math.min(size, MAX_SEARCH_PAGE_SIZE);
         String cleanQuery = (query != null) ? query.trim() : "";
         Byte jlptLevel = parseJlptLevel(jlpt);
         PosCategory category = PosCategory.fromCode(type);
 
         if (cleanQuery.isEmpty() && jlptLevel == null && category == PosCategory.ALL) {
-            return Collections.emptyList();
+            return buildWordPage(Collections.emptyList(), safePage, safeSize, 0L);
         }
 
-        List<Long> orderedIds = searchBackend.searchEntryIds(cleanQuery, jlptLevel, category, DEFAULT_SEARCH_LIMIT);
-        if (orderedIds == null || orderedIds.isEmpty()) {
-            return Collections.emptyList();
+        DictionarySearchBackend.SearchPageResult pageResult =
+                searchBackend.searchEntryIds(cleanQuery, jlptLevel, category, safePage, safeSize);
+        if (pageResult == null || pageResult.entryIds() == null || pageResult.entryIds().isEmpty()) {
+            long totalItems = pageResult != null ? pageResult.totalItems() : 0L;
+            return buildWordPage(Collections.emptyList(), safePage, safeSize, totalItems);
         }
 
+        List<WordSummaryDto> summaries = hydrateWordSummaries(pageResult.entryIds(), category);
+        return buildWordPage(summaries, safePage, safeSize, pageResult.totalItems());
+    }
+
+    private List<WordSummaryDto> hydrateWordSummaries(List<Long> orderedIds, PosCategory category) {
         List<DictionaryEntry> entries = fetchEntriesInOrder(orderedIds);
         Map<String, KanjiEntry> kanjiMap = loadKanjiMap(entries);
         List<WordSummaryDto> summaries = new ArrayList<>(entries.size());
@@ -98,6 +113,17 @@ public class DictionaryServiceImpl implements DictionaryService {
             summaries.add(mapToWordSummary(entry, category, kanjiMap));
         }
         return summaries;
+    }
+
+    private WordPageDto buildWordPage(List<WordSummaryDto> items, int page, int size, long totalItems) {
+        int totalPages = totalItems > 0 ? (int) Math.ceil((double) totalItems / size) : 0;
+        return WordPageDto.builder()
+                .items(items)
+                .page(page)
+                .size(size)
+                .totalItems(totalItems)
+                .totalPages(totalPages)
+                .build();
     }
 
     private List<DictionaryEntry> fetchEntriesInOrder(List<Long> orderedIds) {

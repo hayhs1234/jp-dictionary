@@ -11,8 +11,14 @@ import java.util.List;
  */
 public interface DictionarySearchBackend {
 
-    List<Long> searchEntryIds(String query, Byte jlptLevel, PosCategory category, int limit);
+    record SearchPageResult(List<Long> entryIds, long totalItems) {
+    }
+
+    SearchPageResult searchEntryIds(String query, Byte jlptLevel, PosCategory category, int page, int size);
+
+    default List<Long> searchEntryIds(String query, Byte jlptLevel, PosCategory category, int limit) {
+        return searchEntryIds(query, jlptLevel, category, 0, limit).entryIds();
+    }
 
     List<SuggestionDto> getSuggestions(String query, int limit);
 }
-

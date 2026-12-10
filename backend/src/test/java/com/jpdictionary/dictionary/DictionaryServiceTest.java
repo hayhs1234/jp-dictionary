@@ -1,18 +1,24 @@
 package com.jpdictionary.dictionary;
 
 import com.jpdictionary.common.exception.BadRequestException;
+import com.jpdictionary.dictionary.dto.ExampleSentenceDto;
+import com.jpdictionary.dictionary.dto.FuriganaSegmentDto;
 import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
 import com.jpdictionary.dictionary.dto.KanjiPageDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.SynonymDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
+import com.jpdictionary.dictionary.dto.WordFormDto;
 import com.jpdictionary.dictionary.dto.WordPageDto;
+import com.jpdictionary.dictionary.dto.WordReadingDto;
 import com.jpdictionary.dictionary.dto.WordSummaryDto;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
 import com.jpdictionary.dictionary.entity.DictionaryForm;
 import com.jpdictionary.dictionary.entity.DictionaryReading;
 import com.jpdictionary.dictionary.entity.DictionarySense;
 import com.jpdictionary.dictionary.entity.DictionarySynonym;
+import com.jpdictionary.dictionary.entity.ExampleSentence;
+import com.jpdictionary.dictionary.entity.ExampleTranslation;
 import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.entity.SenseGloss;
 import com.jpdictionary.dictionary.enums.PosCategory;
@@ -24,6 +30,7 @@ import com.jpdictionary.dictionary.service.deinflect.JapaneseDeinflector;
 import com.jpdictionary.dictionary.service.external.KanjiExternalApiService;
 import com.jpdictionary.dictionary.service.impl.DictionaryServiceImpl;
 import com.jpdictionary.dictionary.service.search.MySqlDictionarySearchBackend;
+import com.jpdictionary.translation.nlp.JapaneseTextAnalyzer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -656,6 +663,77 @@ class DictionaryServiceTest {
         assertEquals(11, dto.getStrokeCount());
         assertEquals("ほたる", dto.getKunReadings());
         assertEquals("Cấp độ N2", dto.getJlptLevel());
+        assertEquals("", dto.getHanViet());
+        assertTrue(dto.isExternalSynced());
+        assertFalse(dto.isPendingEnrichment());
+    }
+
+    @Test
+    @DisplayName("Should not call external Kanji API synchronously during getWordDetail")
+    void testGetWordDetailDoesNotCallExternalApiForUncachedKanji() {
+        DictionaryEntry entry = createMockWord(50L, "兎", "うさぎ", "usagi", "n (Danh từ)", "con thỏ", (byte) 1);
+        when(entryRepository.findById(50L)).thenReturn(Optional.of(entry));
+        when(kanjiEntryRepository.findByCharacterTextIn(Set.of("兎"))).thenReturn(Collections.emptyList());
+
+        WordDetailDto detail = dictionaryService.getWordDetail(50L);
+
+        verify(kanjiExternalApiService, never()).fetchAndCacheKanji(anyString());
+        assertEquals("", detail.getHanViet());
+        assertEquals(1, detail.getKanjiBreakdown().size());
+        KanjiBreakdownDto placeholder = detail.getKanjiBreakdown().get(0);
+        assertEquals("兎", placeholder.getCharacter());
+        assertNull(placeholder.getStrokeCount());
+        assertEquals("", placeholder.getHanViet());
+        assertTrue(placeholder.isPendingEnrichment());
+        assertFalse(placeholder.isExternalSynced());
+    }
+
+    @Test
+    @DisplayName("Should ignore legacy fake 'HÁN TỰ (x)' values in word hanViet and kanji breakdown")
+    void testGetWordDetailIgnoresLegacyFakeHanViet() {
+        DictionaryEntry entry = createMockWord(51L, "兎", "うさぎ", "usagi", "n (Danh từ)", "con thỏ", (byte) 1);
+        KanjiEntry legacy = KanjiEntry.builder()
+                .id(88L)
+                .characterText("兎")
+                .strokeCount(8)
+                .jlptLevel("Ngoài JLPT")
+                .hanViet("HÁN TỰ (兎)")
+                .onReadings("ト")
+                .kunReadings("うさぎ")
+                .meaning("rabbit")
+                .build();
+        when(entryRepository.findById(51L)).thenReturn(Optional.of(entry));
+        when(kanjiEntryRepository.findByCharacterTextIn(Set.of("兎"))).thenReturn(List.of(legacy));
+
+        WordDetailDto detail = dictionaryService.getWordDetail(51L);
+
+        assertEquals("", detail.getHanViet());
+        assertEquals(1, detail.getKanjiBreakdown().size());
+        assertEquals("", detail.getKanjiBreakdown().get(0).getHanViet());
+        assertEquals(8, detail.getKanjiBreakdown().get(0).getStrokeCount());
+        assertTrue(detail.getKanjiBreakdown().get(0).isExternalSynced());
+        assertFalse(detail.getKanjiBreakdown().get(0).isPendingEnrichment());
+    }
+
+    @Test
+    @DisplayName("Should strip trailing comma or semicolon from multi-reading hanViet tokens")
+    void testGetWordDetailStripsPunctuationFromHanVietToken() {
+        DictionaryEntry entry = createMockWord(52L, "お父さん", "おとうさん", "otousan", "n", "bố", (byte) 5);
+        KanjiEntry fu = KanjiEntry.builder()
+                .id(89L)
+                .characterText("父")
+                .strokeCount(4)
+                .jlptLevel("N5")
+                .hanViet("PHỤ, PHỦ")
+                .onReadings("フ")
+                .kunReadings("ちち")
+                .meaning("Cha, bố")
+                .build();
+        when(entryRepository.findById(52L)).thenReturn(Optional.of(entry));
+        when(kanjiEntryRepository.findByCharacterTextIn(Set.of("父"))).thenReturn(List.of(fu));
+
+        WordDetailDto detail = dictionaryService.getWordDetail(52L);
+        assertEquals("PHỤ", detail.getHanViet());
     }
 
     @Test
@@ -757,7 +835,7 @@ class DictionaryServiceTest {
     }
 
     @Test
-    @DisplayName("Should prioritize matching sense POS using stored posCategories on polysemy filter")
+    @DisplayName("Should prioritize matching sense POS and primaryMeaning using stored posCategories on polysemy filter")
     void testSearchFilterPolysemyPrefersMatchingSense() {
         DictionaryEntry entry = createMockWord(18L, "直す", "なおす", "naosu", "n (Danh từ)", "việc sửa", (byte) 4);
         DictionarySense sense2 = DictionarySense.builder()
@@ -780,6 +858,41 @@ class DictionaryServiceTest {
         assertNotNull(results);
         assertEquals(1, results.size());
         assertEquals("Nhãn tùy chỉnh", results.get(0).getPartOfSpeech());
+        assertEquals("sửa chữa", results.get(0).getPrimaryMeaning());
+        assertEquals(2, results.get(0).getSenseCount());
+    }
+
+    @Test
+    @DisplayName("Should fallback to non-blank matching sense meaning or first sense when matched sense has blank meaning")
+    void testSearchFilterPolysemyHandlesBlankMatchingMeaning() {
+        DictionaryEntry entry = createMockWord(19L, "する", "する", "suru", "n (Danh từ)", "nghĩa danh từ", (byte) 5);
+        DictionarySense blankVerbSense = DictionarySense.builder()
+                .id(200L)
+                .entry(entry)
+                .senseOrder(2)
+                .partOfSpeech("vs (Động từ suru)")
+                .posCategories(Set.of(PosCategory.VERB))
+                .build();
+        DictionarySense validVerbSense = DictionarySense.builder()
+                .id(201L)
+                .entry(entry)
+                .senseOrder(3)
+                .partOfSpeech("v5s (Động từ)")
+                .posCategories(Set.of(PosCategory.VERB))
+                .build();
+        validVerbSense.getGlosses().add(
+                SenseGloss.builder().id(201L).sense(validVerbSense).languageCode("vi").meaning("làm, thực hiện").build());
+        entry.getSenses().add(blankVerbSense);
+        entry.getSenses().add(validVerbSense);
+
+        when(entryRepository.findExactMatchIdsByTerms(eq(List.of("する")), eq(false), isNull(), eq("VERB"), anyInt()))
+                .thenReturn(List.of(19L));
+        when(entryRepository.findAllByIdIn(anyCollection())).thenReturn(List.of(entry));
+
+        List<WordSummaryDto> results = searchItems("する", null, "verb");
+        assertEquals(1, results.size());
+        assertEquals("v5s (Động từ)", results.get(0).getPartOfSpeech());
+        assertEquals("làm, thực hiện", results.get(0).getPrimaryMeaning());
     }
 
     @Test
@@ -871,6 +984,142 @@ class DictionaryServiceTest {
         WordDetailDto detail = dictionaryService.getWordDetail(1L);
         assertNotNull(detail.getSynonyms());
         assertTrue(detail.getSynonyms().isEmpty());
+    }
+
+    @Test
+    @DisplayName("Should map example sentences without hardcoded context or level metadata")
+    void testGetWordDetailMapsExamplesWithoutHardcodedMetadata() {
+        DictionaryEntry entry = createMockWord(1L, "食べる", "たべる", "taberu", "v1 (Động từ nhóm 2)", "ăn", (byte) 5);
+        ExampleSentence ex1 = ExampleSentence.builder()
+                .id(10L)
+                .entry(entry)
+                .japaneseText("毎日パンを食べます。")
+                .reading("まいにちパンをたべます。")
+                .sourceCode("CURATED")
+                .build();
+        ex1.getTranslations().add(ExampleTranslation.builder()
+                .id(100L)
+                .exampleSentence(ex1)
+                .languageCode("en")
+                .translatedText("I eat bread every day.")
+                .build());
+        ex1.getTranslations().add(ExampleTranslation.builder()
+                .id(101L)
+                .exampleSentence(ex1)
+                .languageCode("vi")
+                .translatedText("Mỗi ngày tôi đều ăn bánh mì.")
+                .build());
+        entry.getExamples().add(ex1);
+
+        when(entryRepository.findById(1L)).thenReturn(Optional.of(entry));
+
+        WordDetailDto detail = dictionaryService.getWordDetail(1L);
+        List<ExampleSentenceDto> examples = detail.getExamples();
+        assertNotNull(examples);
+        assertEquals(1, examples.size());
+        assertEquals("毎日パンを食べます。", examples.get(0).getJapaneseText());
+        assertEquals("まいにちパンをたべます。", examples.get(0).getReading());
+        assertEquals("Mỗi ngày tôi đều ăn bánh mì.", examples.get(0).getTranslation());
+        assertNull(examples.get(0).getContext());
+        assertNull(examples.get(0).getLevel());
+    }
+
+    @Test
+    @DisplayName("Should populate furiganaSegments on example sentences when JapaneseTextAnalyzer is wired")
+    void testGetWordDetailMapsExamplesWithFuriganaSegments() {
+        DictionaryServiceImpl impl = (DictionaryServiceImpl) dictionaryService;
+        impl.setJapaneseTextAnalyzer(new JapaneseTextAnalyzer());
+
+        DictionaryEntry entry = createMockWord(1L, "食べる", "たべる", "taberu", "v1 (Động từ nhóm 2)", "ăn", (byte) 5);
+        ExampleSentence ex1 = ExampleSentence.builder()
+                .id(10L)
+                .entry(entry)
+                .japaneseText("毎日パンを食べます。")
+                .reading("まいにちパンをたべます。")
+                .build();
+        ex1.getTranslations().add(ExampleTranslation.builder()
+                .id(101L)
+                .exampleSentence(ex1)
+                .languageCode("vi")
+                .translatedText("Mỗi ngày tôi đều ăn bánh mì.")
+                .build());
+        entry.getExamples().add(ex1);
+
+        when(entryRepository.findById(1L)).thenReturn(Optional.of(entry));
+
+        WordDetailDto detail = dictionaryService.getWordDetail(1L);
+        List<FuriganaSegmentDto> furigana = detail.getExamples().get(0).getFuriganaSegments();
+        assertNotNull(furigana);
+        assertTrue(furigana.contains(new FuriganaSegmentDto("毎日", "まいにち")));
+        assertTrue(furigana.contains(new FuriganaSegmentDto("食", "た")));
+    }
+
+    @Test
+    @DisplayName("Should segment furigana accurately for prefix and infix kana compounds")
+    void testGetWordDetailBuildsAccurateFuriganaSegments() {
+        DictionaryEntry tabemono = createMockWord(
+                60L, "食べ物", "たべもの", "tabemono", "n (Danh từ)", "đồ ăn", (byte) 5);
+        DictionaryEntry otousan = createMockWord(
+                61L, "お父さん", "おとうさん", "otousan", "n (Danh từ)", "bố", (byte) 5);
+        when(entryRepository.findById(60L)).thenReturn(Optional.of(tabemono));
+        when(entryRepository.findById(61L)).thenReturn(Optional.of(otousan));
+
+        WordDetailDto tabemonoDetail = dictionaryService.getWordDetail(60L);
+        assertEquals(
+                List.of(
+                        new FuriganaSegmentDto("食", "た"),
+                        new FuriganaSegmentDto("べ", ""),
+                        new FuriganaSegmentDto("物", "もの")),
+                tabemonoDetail.getFuriganaSegments());
+
+        WordDetailDto otousanDetail = dictionaryService.getWordDetail(61L);
+        assertEquals(
+                List.of(
+                        new FuriganaSegmentDto("お", ""),
+                        new FuriganaSegmentDto("父", "とう"),
+                        new FuriganaSegmentDto("さん", "")),
+                otousanDetail.getFuriganaSegments());
+    }
+
+    @Test
+    @DisplayName("Should include ordered and deduplicated alternative forms and readings in WordDetailDto")
+    void testGetWordDetailMapsAllAlternativeFormsAndReadings() {
+        DictionaryEntry entry = createMockWord(
+                70L, "見る", "みる", "miru", "v1 (Động từ nhóm 2)", "nhìn, xem", (byte) 5);
+        entry.getReadings().get(0).setPitchAccent("1");
+
+        entry.getForms().add(DictionaryForm.builder()
+                .id(71L).entry(entry).writtenForm("観る").formType("KANJI").isPrimary(false).displayOrder(1).build());
+        entry.getForms().add(DictionaryForm.builder()
+                .id(72L).entry(entry).writtenForm("診る").formType("KANJI").isPrimary(false).displayOrder(2).build());
+        entry.getForms().add(DictionaryForm.builder()
+                .id(73L).entry(entry).writtenForm("観る").formType("KANJI").isPrimary(false).displayOrder(3).build());
+
+        entry.getReadings().add(DictionaryReading.builder()
+                .id(71L).entry(entry).reading("みーる").romaji("miiru").pitchAccent("2")
+                .isPrimary(false).displayOrder(1).build());
+        entry.getReadings().add(DictionaryReading.builder()
+                .id(72L).entry(entry).reading("みーる").romaji("miiru").pitchAccent("2")
+                .isPrimary(false).displayOrder(2).build());
+
+        when(entryRepository.findById(70L)).thenReturn(Optional.of(entry));
+
+        WordDetailDto detail = dictionaryService.getWordDetail(70L);
+        assertEquals("見る", detail.getKanji());
+        assertEquals("みる", detail.getHiragana());
+
+        assertEquals(
+                List.of(
+                        new WordFormDto("見る", "KANJI", true),
+                        new WordFormDto("観る", "KANJI", false),
+                        new WordFormDto("診る", "KANJI", false)),
+                detail.getForms());
+
+        assertEquals(
+                List.of(
+                        new WordReadingDto("みる", "miru", "[1] 頭高 (Atamadaka)", true),
+                        new WordReadingDto("みーる", "miiru", "[2] 中高 (Nakadaka)", false)),
+                detail.getReadings());
     }
 
     private DictionaryEntry createMockWord(

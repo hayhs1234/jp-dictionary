@@ -1,51 +1,81 @@
 package com.jpdictionary.dictionary.service.external;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @Slf4j
 public class KanjiExternalApiService {
 
     private static final int MAX_READINGS_LENGTH = 255;
+    private static final int DEFAULT_CONNECT_TIMEOUT_MS = 2_000;
+    private static final int DEFAULT_READ_TIMEOUT_MS = 2_500;
+    private static final long DEFAULT_NEGATIVE_CACHE_MINUTES = 5L;
 
     private final KanjiEntryRepository kanjiEntryRepository;
     private final RestClient restClient;
+    private final Cache<String, Boolean> negativeCache;
+    private final ConcurrentHashMap<String, CompletableFuture<Optional<KanjiEntry>>> inFlightLookups =
+            new ConcurrentHashMap<>();
 
+    public KanjiExternalApiService(KanjiEntryRepository kanjiEntryRepository, String baseUrl) {
+        this(
+                kanjiEntryRepository,
+                baseUrl,
+                DEFAULT_CONNECT_TIMEOUT_MS,
+                DEFAULT_READ_TIMEOUT_MS,
+                DEFAULT_NEGATIVE_CACHE_MINUTES
+        );
+    }
+
+    @Autowired
     public KanjiExternalApiService(
             KanjiEntryRepository kanjiEntryRepository,
-            @Value("${app.kanji-api.base-url:https://kanjiapi.dev/v1/kanji}") String baseUrl
+            @Value("${app.kanji-api.base-url:https://kanjiapi.dev/v1/kanji}") String baseUrl,
+            @Value("${app.kanji-api.connect-timeout-ms:2000}") int connectTimeoutMs,
+            @Value("${app.kanji-api.read-timeout-ms:2500}") int readTimeoutMs,
+            @Value("${app.kanji-api.negative-cache-minutes:5}") long negativeCacheMinutes
     ) {
         this.kanjiEntryRepository = kanjiEntryRepository;
 
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(3));
-        factory.setReadTimeout(Duration.ofSeconds(3));
+        factory.setConnectTimeout(Duration.ofMillis(Math.max(500, connectTimeoutMs)));
+        factory.setReadTimeout(Duration.ofMillis(Math.max(500, readTimeoutMs)));
 
         this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
                 .build();
+
+        this.negativeCache = Caffeine.newBuilder()
+                .expireAfterWrite(Duration.ofMinutes(Math.max(1, negativeCacheMinutes)))
+                .maximumSize(5_000)
+                .build();
     }
 
     /**
      * Fetch kanji details from external API (e.g. kanjiapi.dev) and cache into local DB.
+     * Uses single-flight deduplication and short negative caching to prevent blocking bursts.
      *
      * @param character Single kanji character
      * @return Optional containing the cached KanjiEntry if found, empty otherwise
      */
-    @Transactional
     public Optional<KanjiEntry> fetchAndCacheKanji(String character) {
         if (character == null || character.trim().isEmpty()) {
             return Optional.empty();
@@ -53,13 +83,43 @@ public class KanjiExternalApiService {
 
         String ch = character.trim().substring(0, 1);
 
-        // 1. Double check local DB
         Optional<KanjiEntry> existing = kanjiEntryRepository.findByCharacterText(ch);
         if (existing.isPresent()) {
             return existing;
         }
 
-        // 2. Call external API
+        if (negativeCache.getIfPresent(ch) != null) {
+            return Optional.empty();
+        }
+
+        return fetchWithSingleFlight(ch);
+    }
+
+    private Optional<KanjiEntry> fetchWithSingleFlight(String ch) {
+        CompletableFuture<Optional<KanjiEntry>> newLookup = new CompletableFuture<>();
+        CompletableFuture<Optional<KanjiEntry>> existingLookup = inFlightLookups.putIfAbsent(ch, newLookup);
+        if (existingLookup != null) {
+            return existingLookup.join();
+        }
+
+        try {
+            Optional<KanjiEntry> result = fetchAndPersist(ch);
+            newLookup.complete(result);
+            return result;
+        } catch (RuntimeException ex) {
+            newLookup.complete(Optional.empty());
+            log.warn("Unexpected error resolving external kanji '{}': {}", ch, ex.getMessage());
+            return Optional.empty();
+        } finally {
+            inFlightLookups.remove(ch, newLookup);
+        }
+    }
+
+    private Optional<KanjiEntry> fetchAndPersist(String ch) {
+        Optional<KanjiEntry> existing = kanjiEntryRepository.findByCharacterText(ch);
+        if (existing.isPresent()) {
+            return existing;
+        }
         return fetchExternalKanji(ch);
     }
 
@@ -71,20 +131,31 @@ public class KanjiExternalApiService {
                     .body(ExternalKanjiApiResponse.class);
 
             if (res == null || res.getKanji() == null) {
+                negativeCache.put(ch, Boolean.TRUE);
                 return Optional.empty();
             }
 
             KanjiEntry newEntry = buildKanjiEntry(ch, res);
-            KanjiEntry saved = kanjiEntryRepository.save(newEntry);
+            KanjiEntry saved = saveSafely(ch, newEntry);
             log.info("Hybrid Model: Successfully fetched & cached external kanji '{}' into database", ch);
-            return Optional.of(saved);
+            return Optional.ofNullable(saved);
 
         } catch (HttpClientErrorException.NotFound e) {
+            negativeCache.put(ch, Boolean.TRUE);
             log.debug("External kanji API returned 404 for character '{}'", ch);
             return Optional.empty();
         } catch (Exception e) {
+            negativeCache.put(ch, Boolean.TRUE);
             log.warn("Failed to fetch external kanji for '{}': {}", ch, e.getMessage());
             return Optional.empty();
+        }
+    }
+
+    private KanjiEntry saveSafely(String ch, KanjiEntry newEntry) {
+        try {
+            return kanjiEntryRepository.save(newEntry);
+        } catch (DataIntegrityViolationException ex) {
+            return kanjiEntryRepository.findByCharacterText(ch).orElse(null);
         }
     }
 
@@ -99,7 +170,7 @@ public class KanjiExternalApiService {
                 .characterText(ch)
                 .strokeCount(strokeCount)
                 .jlptLevel(jlptStr)
-                .hanViet("HÁN TỰ (" + ch + ")")
+                .hanViet("")
                 .onReadings(onReadings)
                 .kunReadings(kunReadings)
                 .meaning(meanings)

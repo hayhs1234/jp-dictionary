@@ -16,6 +16,12 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -105,7 +111,7 @@ class KanjiExternalApiServiceTest {
             assertEquals("兎", saved.getCharacterText());
             assertEquals(8, saved.getStrokeCount());
             assertEquals("Ngoài JLPT", saved.getJlptLevel());
-            assertEquals("HÁN TỰ (兎)", saved.getHanViet());
+            assertEquals("", saved.getHanViet());
             assertEquals("ト, ツ", saved.getOnReadings());
             assertEquals("うさぎ", saved.getKunReadings());
             assertEquals("rabbit, hare", saved.getMeaning());
@@ -118,7 +124,8 @@ class KanjiExternalApiServiceTest {
     @DisplayName("Should return empty optional and skip DB save when external API returns 404")
     void testFetchExternalKanjiHandlesNotFound() throws IOException {
         AtomicReference<String> capturedRawPath = new AtomicReference<>();
-        HttpServer server = startStubServer(404, "{\"error\":\"not found\"}", capturedRawPath);
+        AtomicInteger callCount = new AtomicInteger();
+        HttpServer server = startStubServer(404, "{\"error\":\"not found\"}", capturedRawPath, callCount, 0);
         try {
             String baseUrl = "http://localhost:" + server.getAddress().getPort() + "/v1/kanji";
             KanjiExternalApiService localService = new KanjiExternalApiService(kanjiEntryRepository, baseUrl);
@@ -126,10 +133,72 @@ class KanjiExternalApiServiceTest {
             when(kanjiEntryRepository.findByCharacterText("噂")).thenReturn(Optional.empty());
 
             Optional<KanjiEntry> result = localService.fetchAndCacheKanji("噂");
+            Optional<KanjiEntry> second = localService.fetchAndCacheKanji("噂");
 
             assertTrue(result.isEmpty());
+            assertTrue(second.isEmpty());
+            assertEquals(1, callCount.get());
             verify(kanjiEntryRepository, never()).save(any());
         } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("Should deduplicate concurrent external lookups for the same kanji character")
+    void testFetchExternalKanjiDeduplicatesConcurrentRequests() throws Exception {
+        AtomicInteger callCount = new AtomicInteger();
+        String jsonBody = """
+                {
+                  "kanji": "兎",
+                  "stroke_count": 8,
+                  "meanings": ["rabbit"],
+                  "kun_readings": ["うさぎ"],
+                  "on_readings": ["ト"],
+                  "jlpt": null
+                }
+                """;
+
+        HttpServer server = startStubServer(200, jsonBody, new AtomicReference<>(), callCount, 120);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            String baseUrl = "http://localhost:" + server.getAddress().getPort() + "/v1/kanji";
+            KanjiExternalApiService localService = new KanjiExternalApiService(kanjiEntryRepository, baseUrl);
+
+            when(kanjiEntryRepository.findByCharacterText("兎")).thenReturn(Optional.empty());
+            when(kanjiEntryRepository.save(any(KanjiEntry.class))).thenAnswer(inv -> {
+                KanjiEntry e = inv.getArgument(0);
+                e.setId(77L);
+                return e;
+            });
+
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            Future<Optional<KanjiEntry>> f1 = pool.submit(() -> {
+                ready.countDown();
+                start.await(2, TimeUnit.SECONDS);
+                return localService.fetchAndCacheKanji("兎");
+            });
+            Future<Optional<KanjiEntry>> f2 = pool.submit(() -> {
+                ready.countDown();
+                start.await(2, TimeUnit.SECONDS);
+                return localService.fetchAndCacheKanji("兎");
+            });
+
+            assertTrue(ready.await(2, TimeUnit.SECONDS));
+            start.countDown();
+
+            Optional<KanjiEntry> r1 = f1.get(5, TimeUnit.SECONDS);
+            Optional<KanjiEntry> r2 = f2.get(5, TimeUnit.SECONDS);
+
+            assertTrue(r1.isPresent());
+            assertTrue(r2.isPresent());
+            assertEquals(77L, r1.get().getId());
+            assertEquals(77L, r2.get().getId());
+            assertEquals(1, callCount.get());
+            verify(kanjiEntryRepository, times(1)).save(any(KanjiEntry.class));
+        } finally {
+            pool.shutdownNow();
             server.stop(0);
         }
     }
@@ -170,8 +239,26 @@ class KanjiExternalApiServiceTest {
 
     private HttpServer startStubServer(int statusCode, String body, AtomicReference<String> capturedRawPath)
             throws IOException {
+        return startStubServer(statusCode, body, capturedRawPath, new AtomicInteger(), 0);
+    }
+
+    private HttpServer startStubServer(
+            int statusCode,
+            String body,
+            AtomicReference<String> capturedRawPath,
+            AtomicInteger callCount,
+            long delayMs)
+            throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
         server.createContext("/v1/kanji", exchange -> {
+            callCount.incrementAndGet();
+            if (delayMs > 0) {
+                try {
+                    Thread.sleep(delayMs);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             capturedRawPath.set(exchange.getRequestURI().getRawPath());
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");

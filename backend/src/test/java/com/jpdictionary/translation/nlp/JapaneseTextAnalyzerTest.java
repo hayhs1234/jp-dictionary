@@ -1,5 +1,6 @@
 package com.jpdictionary.translation.nlp;
 
+import com.jpdictionary.dictionary.dto.FuriganaSegmentDto;
 import com.jpdictionary.translation.dto.ParticleNoteDto;
 import com.jpdictionary.translation.dto.TranslatedTokenDto;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,44 @@ class JapaneseTextAnalyzerTest {
     void shouldConvertKatakanaToHiragana() {
         assertEquals("こもれび", JapaneseTextAnalyzer.katakanaToHiragana("コモレビ"));
         assertEquals("さくら123", JapaneseTextAnalyzer.katakanaToHiragana("サクラ123"));
+    }
+
+    @Test
+    void shouldBuildInfixAndPrefixFuriganaSegmentsForCompoundTokens() {
+        List<TranslatedTokenDto> tokens = analyzer.analyze("お父さんの食べ物");
+        TranslatedTokenDto otousan = tokens.stream()
+                .filter(t -> "お父さん".equals(t.getSurface()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(
+                List.of(
+                        new FuriganaSegmentDto("お", ""),
+                        new FuriganaSegmentDto("父", "とう"),
+                        new FuriganaSegmentDto("さん", "")),
+                otousan.getFurigana());
+
+        TranslatedTokenDto tabemono = tokens.stream()
+                .filter(t -> "食べ物".equals(t.getSurface()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(
+                List.of(
+                        new FuriganaSegmentDto("食", "た"),
+                        new FuriganaSegmentDto("べ", ""),
+                        new FuriganaSegmentDto("物", "もの")),
+                tabemono.getFurigana());
+    }
+
+    @Test
+    void shouldExtractSentenceFuriganaPreservingAllTokensAndSpaces() {
+        List<FuriganaSegmentDto> segments = analyzer.extractSentenceFurigana("毎日 パンを食べます。");
+
+        assertFalse(segments.isEmpty());
+        String reconstructed = segments.stream().map(FuriganaSegmentDto::getRuby).reduce("", String::concat);
+        assertEquals("毎日 パンを食べます。", reconstructed);
+        assertTrue(segments.contains(new FuriganaSegmentDto("毎日", "まいにち")));
+        assertTrue(segments.contains(new FuriganaSegmentDto("食", "た")));
+        assertTrue(segments.contains(new FuriganaSegmentDto(" ", "")));
     }
 }
 

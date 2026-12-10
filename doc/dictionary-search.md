@@ -1,7 +1,7 @@
 # Tra cứu từ vựng (`dictionary-search`)
 
 **Trạng thái:** Đã hoàn thành MVP tìm kiếm & chi tiết từ vựng JLPT; cần nâng cấp để đáp ứng tra cứu tự do hằng ngày  
-**Cập nhật lần cuối:** 2026-12-09
+**Cập nhật lần cuối:** 2026-12-10
 
 > **Đánh giá tổng quan:** Kiến trúc tìm kiếm (4 tầng MySQL + tùy chọn Meilisearch + cache Caffeine/Redis) và giao diện thẻ chi tiết từ (`WordCard`) đã làm tốt ở mức đồ án/lộ trình JLPT. Tuy nhiên, nếu dùng như một từ điển tra cứu tự do hằng ngày thì còn hạn chế lớn về độ phủ dữ liệu (~1.530 mục từ seed sẵn), khả năng tách ngược thể chia phức tạp, hiển thị biến thể/furigana và cách xử lý lỗi/UX trên frontend.
 
@@ -56,21 +56,24 @@
   - Đã nâng cấp `scripts/import_vocab_supplement.py` hỗ trợ đa `senses`, fallback `en`-only khi chưa có `vi`, rút gọn `part_of_speech <= 50` ký tự, dedup bảo toàn từ `CURATED`/`V2`, nạp batch (`--batch-size`, `--dry-run`, `--skip-index`), tái sinh `scripts/seed_jmdict_supplement.sql` theo schema `V25`, và thêm test tại `scripts/tests/test_jmdict_pipeline.py`. *(Khi cần nạp bộ JMdict đầy đủ ở môi trường local/prod: chạy `convert_jmdict.py` rồi `import_vocab_supplement.py --direct`, và bật `app.search.engine=meilisearch` để `MeilisearchSyncScheduler` tự đồng bộ hàng loạt).*
 
 ### Ưu tiên P2 — Hoàn thiện dữ liệu chi tiết từ & trải nghiệm học tập
-- [ ] **Hiển thị đầy đủ các cách viết & cách đọc phụ trong `WordDetailDto`:**
-  - Hiện `WordDetailDto` chỉ trả về 1 `kanji`, 1 `hiragana`, 1 `romaji`, 1 `pitchAccent` (primary), làm mất các cách đọc/chữ viết thay thế đã có trong `dictionary_forms` và `dictionary_readings`.
-- [ ] **Cải thiện `buildFuriganaSegments` trong `DictionaryServiceImpl.java`:**
-  - Thuật toán hiện tại chỉ cắt hậu tố chung nên với từ ghép có kana ở giữa/đầu như `食べ物` (`たべもの`) hoặc `お父さん` (`おとうさん`) bị gộp sai `<ruby>` lên cả cụm hoặc lên cả chữ kana.
-- [ ] **Tránh block request khi gặp Kanji lạ (`DictionaryServiceImpl.java`, `KanjiExternalApiService.java`):**
-  - `getWordDetail` đang gọi đồng bộ `kanjiapi.dev` (timeout 3s + 3s cho *mỗi* Kanji chưa có trong DB) và lưu `hanViet` giả dạng `"HÁN TỰ (字)"`, `meaning` tiếng Anh. Cần đặt giới hạn timeout tổng/bất đồng bộ hoặc tách sang endpoint riêng trên client để không làm treo trang chi tiết từ.
-- [ ] **Bỏ hardcode metadata câu ví dụ (`DictionaryServiceImpl.mapExamples`):**
-  - Hiện gán cứng `context("Đời sống thường nhật")` và `level("Chuẩn JLPT")` cho mọi câu ví dụ.
-- [ ] **Đồng bộ `primaryMeaning` khi lọc theo loại từ (`PosCategory`):**
-  - Ở `mapToWordSummary`, khi lọc `type=verb`, `partOfSpeech` đã lấy theo sense khớp nhưng `primaryMeaning` vẫn lấy `senses.get(0)`.
-- [ ] **Hoàn thiện UX tương tác trên `WordCard.jsx`, `SearchBar.jsx`, `SidebarWidgets.jsx`:**
-  - Cho phép bấm vào từ đồng nghĩa/liên quan (`synonyms`) trong `WordCard.jsx` để tra trực tiếp thay vì chỉ render tĩnh.
-  - Bổ sung bảng chia thể động từ/tính từ trên `WordCard.jsx` và đánh dấu furigana trực tiếp trên câu ví dụ.
-  - Bổ sung sequence guard + điều hướng phím (`ArrowUp` / `ArrowDown` / `Enter` / `Esc`) cho dropdown gợi ý ở `SearchBar.jsx`, và xử lý thông minh hơn khi gõ tiếng Việt lúc đang bật mode `かな`.
-  - Khi bấm vào chữ Hán ở mục *"Chữ Hán thịnh hành hôm nay"* (`SidebarWidgets.jsx`), nên điều hướng sang `/kanji?char=...` hoặc hiển thị thẻ Kanji tương ứng thay vì tìm từ vựng 1 ký tự.
+- [x] **Hiển thị đầy đủ các cách viết & cách đọc phụ trong `WordDetailDto`:**
+  - Đã bổ sung `WordFormDto` và `WordReadingDto` vào `WordDetailDto` (`forms`, `readings` đã sắp theo `isPrimary DESC`, loại trùng và format `pitchAccent` qua `PitchAccentFormatter` trong `DictionaryServiceImpl.mapToWordDetail`), đồng thời giữ nguyên 4 trường primary.
+  - Ở frontend (`dictionaryWordVariants.js` + `WordCard.jsx`), đã hiển thị thêm các *"Cách viết khác"* và *"Cách đọc khác"* (kèm `romaji`, `pitchAccent` và nút nghe phát âm cho từng cách đọc phụ).
+- [x] **Cải thiện `buildFuriganaSegments` trong `DictionaryServiceImpl.java`:**
+  - Đã tách utility dùng chung `JapaneseFuriganaBuilder` (cho cả `DictionaryServiceImpl` và `JapaneseTextAnalyzer`) sử dụng bộ tách neo Kana (`KANA_RUN` / `KANJI_RUN` + backtracking có giới hạn), chuẩn hóa Kana khi so khớp (`消しゴム`), giữ ký tự lặp `々` (`人々`, `時々`) và xử lý đúng tiền tố/trung tố/hậu tố (`お父さん`, `食べ物`, `言い換える`, `可愛い`).
+- [x] **Tránh block request khi gặp Kanji lạ (`DictionaryServiceImpl.java`, `KanjiExternalApiService.java`):**
+  - Đã chuyển `getWordDetail` sang `@Transactional(readOnly = true)`, chỉ đọc batch từ DB và trả ngay placeholder (`pendingEnrichment = true`, `strokeCount = null`) cho Kanji chưa có; gỡ bỏ điều kiện `@Cacheable(unless)` chặn cache `WORD_DETAIL` khi thiếu số nét.
+  - Ở `KanjiExternalApiService.java`, đã bỏ lưu chuỗi giả `"HÁN TỰ (字)"` (lưu `""`, gắn `externalSynced = true` trên `KanjiBreakdownDto` và chuẩn hóa dữ liệu cũ trong `normalizeHanViet`/`buildHanVietString`), bổ sung single-flight deduplication theo ký tự, negative cache cooldown 5 phút cho 404/lỗi mạng, và timeout `2s`/`2.5s`.
+  - Ở frontend (`dictionaryKanjiEnrichment.js`, `useDictionarySearch.js`, `dictionaryService.js`, `KanjiCard.jsx`, `KanjiDetailPanel.jsx`, `KanjiPage.jsx`), đã lazy-fetch ngầm các Kanji thiếu qua `GET /dictionary/kanji/{char}` (timeout 5s, có `kanjiCacheRef` và sequence guard) để tự động cập nhật `KanjiCard` mà không treo trang chi tiết từ.
+- [x] **Bỏ hardcode metadata câu ví dụ (`DictionaryServiceImpl.mapExamples`):**
+  - Đã bỏ gán cứng `context("Đời sống thường nhật")` và `level("Chuẩn JLPT")` trong `DictionaryServiceImpl.mapExamples` (trả `null` khi DB chưa có metadata thật để `WordCard.jsx` tự ẩn thanh metadata rỗng).
+- [x] **Đồng bộ `primaryMeaning` khi lọc theo loại từ (`PosCategory`):**
+  - Đã hợp nhất helper `resolvePrimarySense` (+ `findMatchingSense` / `hasNonBlankMeaning`) trong `DictionaryServiceImpl.java` để đồng bộ `partOfSpeech`, `primaryMeaning` và `detailedMeaning` theo sense đầu tiên khớp `PosCategory` (có fallback an toàn nếu sense khớp rỗng nghĩa).
+- [x] **Hoàn thiện UX tương tác trên `WordCard.jsx`, `SearchBar.jsx`, `SidebarWidgets.jsx`:**
+  - Đã dùng `resolveSynonymSearchTarget` (`dictionaryWordVariants.js`) + `<Link to="/search?q=...">` để bấm trực tiếp vào từ đồng nghĩa (`type !== 'grammar'`) trên `WordCard.jsx` (giữ badge thông tin cho mẫu ngữ pháp `type === 'grammar'`).
+  - Đã bổ sung bảng chia thể động từ/tính từ (`japaneseConjugator.js`, hỗ trợ `v1`, `v5*`, `v5k-s`, `v5r-i`, `vs`, `vk`, `adj-i`, `adj-ix`, `adj-na` kèm nút nghe từng thể) và đánh dấu Furigana trực tiếp lên câu ví dụ (tái sử dụng `JapaneseTextAnalyzer.extractSentenceFurigana` + `JapaneseFuriganaBuilder` ở `DictionaryServiceImpl.mapExamples` vào `ExampleSentenceDto.furiganaSegments`, kèm nút bật/tắt `Furigana` trên `WordCard.jsx`).
+  - Đã nâng cấp `SearchBar.jsx` (`searchBarHelpers.js`): bổ sung `suppressNextSuggestRef` chặn dropdown tự mở lại sau `Enter`/chọn gợi ý/đồng bộ URL, điều hướng phím (`ArrowUp`/`ArrowDown`/`Enter`/`Escape` + `onBlur` + ARIA `combobox`/`listbox`), `isComposingRef` cho IME/Unikey, và bỏ qua chuyển đổi `wanakana` kèm nút chuyển nhanh sang `Romaji` khi phát hiện gõ tiếng Việt lúc bật mode `かな`.
+  - Khi bấm vào chữ Hán ở mục *"Chữ Hán thịnh hành hôm nay"* (`SidebarWidgets.jsx`), đã dùng `buildKanjiDetailPath` (`dictionaryQueryHelpers.js`) + `<Link>` điều hướng thẳng sang `/kanji?char=...`.
 
 ---
 

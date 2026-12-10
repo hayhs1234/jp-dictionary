@@ -2,6 +2,7 @@ import axiosClient from './api/axiosClient.js';
 import { extractApiError } from './authService.js';
 
 const DICTIONARY_REQUEST_TIMEOUT_MS = 10000;
+const KANJI_REQUEST_TIMEOUT_MS = 5000;
 
 export function formatDictionaryError(
   error,
@@ -769,7 +770,9 @@ export const dictionaryService = {
     const clean = String(char || '').trim();
     if (!clean) return null;
     try {
-      const res = await axiosClient.get(`/dictionary/kanji/${encodeURIComponent(clean)}`);
+      const res = await axiosClient.get(`/dictionary/kanji/${encodeURIComponent(clean)}`, {
+        timeout: KANJI_REQUEST_TIMEOUT_MS,
+      });
       const data = res?.data !== undefined ? res.data : res;
       if (data && data.character) {
         return data;

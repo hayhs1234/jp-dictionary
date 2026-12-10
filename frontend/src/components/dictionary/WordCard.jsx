@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../common/Icon.jsx';
 import KanjiCard from './KanjiCard.jsx';
@@ -7,6 +8,11 @@ import {
   looksLikeSentenceQuery,
   buildTranslateBridgePath,
 } from '../../utils/dictionaryQueryHelpers.js';
+import {
+  extractAlternativeVariants,
+  resolveSynonymSearchTarget,
+} from '../../utils/dictionaryWordVariants.js';
+import { buildWordConjugations } from '../../utils/japaneseConjugator.js';
 import { speakJapanese } from '../../utils/speech.js';
 
 export default function WordCard({
@@ -18,6 +24,8 @@ export default function WordCard({
   onRetry = null,
   onRetryDetail = null,
 }) {
+  const [showConjugations, setShowConjugations] = useState(false);
+  const [showExampleFurigana, setShowExampleFurigana] = useState(true);
 
   const handleSpeak = (text) => {
     speakJapanese(text);
@@ -143,6 +151,8 @@ export default function WordCard({
     examples = [],
     synonyms = [],
   } = word;
+  const { alternativeForms, alternativeReadings } = extractAlternativeVariants(word);
+  const conjugationData = buildWordConjugations(word);
 
   return (
     <article className="bg-surface-container-lowest border border-surface-container-high rounded-xl p-space-lg shadow-sm relative">
@@ -222,6 +232,59 @@ export default function WordCard({
               </span>
             )}
           </div>
+
+          {(alternativeForms.length > 0 || alternativeReadings.length > 0) && (
+            <div className="mt-3 space-y-1.5 text-body-sm">
+              {alternativeForms.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-label-sm font-semibold text-on-surface-variant">
+                    Cách viết khác:
+                  </span>
+                  {alternativeForms.map((item) => (
+                    <span
+                      key={item.writtenForm}
+                      className="px-2 py-0.5 rounded bg-surface-container-low border border-surface-container-high font-kanji-headline text-on-surface font-medium"
+                    >
+                      {item.writtenForm}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {alternativeReadings.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-label-sm font-semibold text-on-surface-variant">
+                    Cách đọc khác:
+                  </span>
+                  {alternativeReadings.map((item) => (
+                    <span
+                      key={item.reading}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-surface-container-low border border-surface-container-high text-on-surface"
+                    >
+                      <span className="font-medium text-primary">{item.reading}</span>
+                      {item.romaji && (
+                        <span className="text-label-sm text-outline italic">({item.romaji})</span>
+                      )}
+                      {item.pitchAccent && (
+                        <span className="text-[11px] text-secondary font-medium">
+                          • {item.pitchAccent}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleSpeak(item.reading)}
+                        className="p-0.5 rounded-full text-secondary hover:text-primary hover:bg-primary-fixed/40 transition-colors cursor-pointer"
+                        title={`Nghe cách đọc ${item.reading}`}
+                        aria-label={`Nghe cách đọc ${item.reading}`}
+                      >
+                        <Icon name="volume_up" className="text-sm" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Primary CTAs & Deck selector */}
@@ -334,6 +397,7 @@ export default function WordCard({
                 onReadings={kanjiItem.onReadings}
                 kunReadings={kanjiItem.kunReadings}
                 meaning={kanjiItem.meaning}
+                pendingEnrichment={Boolean(kanjiItem.pendingEnrichment)}
               />
             ))}
           </div>
@@ -343,53 +407,146 @@ export default function WordCard({
       {/* EXAMPLE SENTENCES WITH FURIGANA & AUDIO */}
       {examples && examples.length > 0 && (
         <div className="mt-space-lg pt-space-md border-t border-surface-container-high">
-          <h3 className="text-label-md font-label-md text-primary font-bold mb-space-md flex items-center space-x-1.5">
-            <Icon name="format_quote" className="text-lg" />
-            <span>Ví dụ thực tế trong ngữ cảnh (例文)</span>
-          </h3>
-          <div className="space-y-space-md">
-            {examples.map((ex) => (
-              <div
-                key={ex.id || ex.japaneseText}
-                className="p-space-md bg-surface-container-lowest border border-surface-container-high rounded-xl hover:border-outline-variant transition-colors"
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-space-md">
+            <h3 className="text-label-md font-label-md text-primary font-bold flex items-center space-x-1.5">
+              <Icon name="format_quote" className="text-lg" />
+              <span>Ví dụ thực tế trong ngữ cảnh (例文)</span>
+            </h3>
+            {examples.some((ex) => Array.isArray(ex.furiganaSegments) && ex.furiganaSegments.length > 0) && (
+              <button
+                type="button"
+                onClick={() => setShowExampleFurigana((prev) => !prev)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-label-sm font-semibold transition-colors cursor-pointer ${
+                  showExampleFurigana
+                    ? 'bg-primary-fixed/40 border-primary/40 text-primary'
+                    : 'bg-surface-container-low border-surface-container-high text-on-surface-variant'
+                }`}
               >
-                <div className="flex items-start justify-between gap-space-sm">
-                  <div className="space-y-1">
-                    <div className="text-body-lg font-body-lg text-on-surface font-medium">
-                      {ex.japaneseText}
-                    </div>
-                    {ex.reading && ex.reading !== ex.japaneseText && (
-                      <p className="text-body-sm font-body-sm text-outline font-medium">
-                        {ex.reading}
+                <Icon name="translate" className="text-sm" />
+                <span>Furigana: {showExampleFurigana ? 'Bật' : 'Tắt'}</span>
+              </button>
+            )}
+          </div>
+          <div className="space-y-space-md">
+            {examples.map((ex) => {
+              const hasFurigana = Array.isArray(ex.furiganaSegments) && ex.furiganaSegments.length > 0;
+              return (
+                <div
+                  key={ex.id || ex.japaneseText}
+                  className="p-space-md bg-surface-container-lowest border border-surface-container-high rounded-xl hover:border-outline-variant transition-colors"
+                >
+                  <div className="flex items-start justify-between gap-space-sm">
+                    <div className="space-y-1">
+                      <div className="text-body-lg font-body-lg text-on-surface font-medium leading-[2.1]">
+                        {hasFurigana ? (
+                          ex.furiganaSegments.map((seg, segIdx) => (
+                            <ruby key={segIdx}>
+                              {seg.ruby}
+                              {showExampleFurigana && seg.rt && (
+                                <rt className="text-[0.62em] text-on-surface-variant font-normal select-none">
+                                  {seg.rt}
+                                </rt>
+                              )}
+                            </ruby>
+                          ))
+                        ) : (
+                          ex.japaneseText
+                        )}
+                      </div>
+                      {!hasFurigana && ex.reading && ex.reading !== ex.japaneseText && (
+                        <p className="text-body-sm font-body-sm text-outline font-medium">
+                          {ex.reading}
+                        </p>
+                      )}
+                      <p className="text-body-md font-body-md text-on-surface-variant font-medium">
+                        {ex.translation}
                       </p>
-                    )}
-                    <p className="text-body-md font-body-md text-on-surface-variant font-medium">
-                      {ex.translation}
-                    </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSpeak(ex.japaneseText)}
+                      className="shrink-0 p-2 text-secondary hover:text-primary hover:bg-surface-container rounded-lg transition-colors cursor-pointer"
+                      title="Nghe câu ví dụ"
+                    >
+                      <Icon name="volume_up" className="text-xl" />
+                    </button>
+                  </div>
+                  {(ex.context || ex.level) && (
+                    <div className="mt-2 flex items-center space-x-2 text-label-sm font-label-sm text-outline">
+                      {ex.context && (
+                        <span className="bg-surface-container-low px-2 py-0.5 rounded">
+                          Ngữ cảnh: {ex.context}
+                        </span>
+                      )}
+                      {ex.context && ex.level && <span>•</span>}
+                      {ex.level && <span>Trình độ: {ex.level}</span>}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* CONJUGATION TABLE SECTION (VERBS & ADJECTIVES) */}
+      {conjugationData && (
+        <div className="mt-space-lg pt-space-md border-t border-surface-container-high">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowConjugations((prev) => !prev)}
+              aria-expanded={showConjugations}
+              className="inline-flex items-center gap-2 text-label-md font-label-md text-primary font-bold hover:underline cursor-pointer"
+            >
+              <Icon name="table_chart" className="text-lg" />
+              <span>Bảng chia thể ({conjugationData.categoryLabel})</span>
+              <Icon
+                name={showConjugations ? 'expand_less' : 'expand_more'}
+                className="text-lg"
+              />
+            </button>
+            <span className="text-label-sm text-on-surface-variant">
+              Thể gốc: <strong className="text-on-surface">{conjugationData.baseWord}</strong>
+            </span>
+          </div>
+
+          {showConjugations && (
+            <div className="mt-space-sm grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {conjugationData.forms.map((item) => (
+                <div
+                  key={item.key}
+                  className="p-2.5 rounded-lg border border-surface-container-high bg-surface-container-low flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-label-sm text-on-surface-variant">
+                      <span className="font-semibold text-on-surface">{item.label}</span>
+                      <span className="text-[11px] text-outline">({item.jpLabel})</span>
+                    </div>
+                    <div className="flex items-baseline gap-2 mt-0.5 flex-wrap">
+                      <span className="font-kanji-headline text-base font-bold text-primary">
+                        {item.surface}
+                      </span>
+                      {item.reading && item.reading !== item.surface && (
+                        <span className="text-body-sm text-on-surface-variant">
+                          【{item.reading}】
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleSpeak(ex.japaneseText)}
-                    className="shrink-0 p-2 text-secondary hover:text-primary hover:bg-surface-container rounded-lg transition-colors"
-                    title="Nghe câu ví dụ"
+                    onClick={() => handleSpeak(item.surface || item.reading)}
+                    className="p-1.5 rounded-lg text-secondary hover:text-primary hover:bg-surface-container transition-colors shrink-0 cursor-pointer"
+                    title={`Nghe ${item.surface}`}
+                    aria-label={`Nghe ${item.surface}`}
                   >
-                    <Icon name="volume_up" className="text-xl" />
+                    <Icon name="volume_up" className="text-lg" />
                   </button>
                 </div>
-                {(ex.context || ex.level) && (
-                  <div className="mt-2 flex items-center space-x-2 text-label-sm font-label-sm text-outline">
-                    {ex.context && (
-                      <span className="bg-surface-container-low px-2 py-0.5 rounded">
-                        Ngữ cảnh: {ex.context}
-                      </span>
-                    )}
-                    {ex.context && ex.level && <span>•</span>}
-                    {ex.level && <span>Trình độ: {ex.level}</span>}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -401,23 +558,47 @@ export default function WordCard({
             <span>Từ đồng nghĩa &amp; Mẫu ngữ pháp liên quan</span>
           </h3>
           <div className="flex flex-wrap gap-space-sm">
-            {synonyms.map((item, idx) => (
-              <div
-                key={idx}
-                className="p-2.5 rounded-lg border border-surface-container-high bg-surface-bright flex items-center space-x-2"
-              >
-                <span
-                  className={`font-bold ${
-                    item.type === 'grammar' ? 'text-secondary' : 'text-primary'
-                  }`}
+            {synonyms.map((item, idx) => {
+              const targetPath = resolveSynonymSearchTarget(item);
+              if (targetPath) {
+                return (
+                  <Link
+                    key={idx}
+                    to={targetPath}
+                    className="p-2.5 rounded-lg border border-surface-container-high bg-surface-bright hover:border-primary/50 hover:bg-surface-container-low flex items-center space-x-2 transition-colors group"
+                    title={`Tra cứu "${item.word}"`}
+                  >
+                    <span className="font-bold text-primary group-hover:underline">
+                      {item.word}
+                    </span>
+                    <span className="text-label-sm font-label-sm text-on-surface-variant">
+                      {item.meaning}
+                    </span>
+                    <Icon
+                      name="search"
+                      className="text-sm text-outline group-hover:text-primary transition-colors"
+                    />
+                  </Link>
+                );
+              }
+              return (
+                <div
+                  key={idx}
+                  className="p-2.5 rounded-lg border border-surface-container-high bg-surface-bright flex items-center space-x-2"
                 >
-                  {item.word}
-                </span>
-                <span className="text-label-sm font-label-sm text-on-surface-variant">
-                  {item.meaning}
-                </span>
-              </div>
-            ))}
+                  <span
+                    className={`font-bold ${
+                      item.type === 'grammar' ? 'text-secondary' : 'text-primary'
+                    }`}
+                  >
+                    {item.word}
+                  </span>
+                  <span className="text-label-sm font-label-sm text-on-surface-variant">
+                    {item.meaning}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

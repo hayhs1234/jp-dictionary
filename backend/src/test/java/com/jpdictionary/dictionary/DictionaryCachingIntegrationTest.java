@@ -205,6 +205,21 @@ class DictionaryCachingIntegrationTest {
                                                 CacheConfig.TRENDING_KANJI)));
         }
 
+        @Test
+        @DisplayName("Should cache getWordDetail even when kanjiBreakdown contains uncached kanji")
+        void testWordDetailCacheHitEvenWhenKanjiIsMissingInLocalDb() {
+                DictionaryEntry entry = createSampleEntry(2L, "兎", "うさぎ", "usagi", "con thỏ", (byte) 1);
+                when(entryRepository.findById(2L)).thenReturn(Optional.of(entry));
+                when(kanjiEntryRepository.findByCharacterTextIn(anyCollection())).thenReturn(Collections.emptyList());
+
+                WordDetailDto first = dictionaryService.getWordDetail(2L);
+                WordDetailDto second = dictionaryService.getWordDetail(2L);
+
+                assertEquals(first, second);
+                assertEquals(1, first.getKanjiBreakdown().size());
+                verify(entryRepository, times(1)).findById(2L);
+        }
+
         private DictionaryEntry createSampleEntry(
                         Long id, String kanji, String hiragana, String romaji, String meaning, Byte jlpt) {
                 DictionaryEntry entry = DictionaryEntry.builder().id(id).jlptLevel(jlpt).build();

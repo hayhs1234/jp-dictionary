@@ -25,6 +25,12 @@ public class WordDetailDto {
     private String detailedMeaning;
 
     @Builder.Default
+    private List<WordFormDto> forms = new ArrayList<>();
+
+    @Builder.Default
+    private List<WordReadingDto> readings = new ArrayList<>();
+
+    @Builder.Default
     private List<WordSenseDto> senses = new ArrayList<>();
 
     @Builder.Default

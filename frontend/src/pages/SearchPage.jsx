@@ -17,19 +17,21 @@ export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCriteria = parseDictionarySearchParams(searchParams);
   const lastHandledKeyRef = useRef(null);
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
 
   const syncUrlParams = useCallback(
     (term, jlpt, type, page = 0) => {
       const nextCriteria = { q: term, jlpt, type, page };
       const nextKey = serializeSearchKey(nextCriteria);
-      const currentKey = serializeSearchKey(parseDictionarySearchParams(searchParams));
+      const currentKey = serializeSearchKey(parseDictionarySearchParams(searchParamsRef.current));
       if (nextKey === currentKey) {
         return;
       }
       lastHandledKeyRef.current = nextKey;
       setSearchParams(buildDictionarySearchParams(nextCriteria));
     },
-    [searchParams, setSearchParams]
+    [setSearchParams]
   );
 
   const {

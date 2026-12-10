@@ -144,6 +144,8 @@ describe('Frontend dictionaryService unit tests', () => {
           };
         }
         assert.equal(url, `/dictionary/kanji/${encodeURIComponent('苺')}`);
+        assert.equal(typeof config?.timeout, 'number');
+        assert.ok(config.timeout > 0 && config.timeout <= 10000);
         return {
           data: {
             character: '苺',

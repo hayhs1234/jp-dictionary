@@ -5,6 +5,7 @@ import {
   looksLikeSentenceQuery,
   detectTranslateSourceLang,
   buildTranslateBridgePath,
+  buildKanjiDetailPath,
 } from './dictionaryQueryHelpers.js';
 
 describe('dictionaryQueryHelpers', () => {
@@ -50,6 +51,16 @@ describe('dictionaryQueryHelpers', () => {
     const parsed = new URLSearchParams(url.split('?')[1]);
     assert.equal(parsed.get('text')?.length, MAX_TRANSLATE_LENGTH);
     assert.equal(parsed.get('sl'), 'ja');
+  });
+
+  test('buildKanjiDetailPath builds encoded /kanji URL for single kanji character', () => {
+    assert.equal(buildKanjiDetailPath('桜'), '/kanji?char=%E6%A1%9C');
+    assert.equal(buildKanjiDetailPath(' 雨 '), '/kanji?char=%E9%9B%A8');
+    assert.equal(buildKanjiDetailPath('桜木'), '/kanji?char=%E6%A1%9C');
+    assert.equal(buildKanjiDetailPath(''), '/kanji');
+    assert.equal(buildKanjiDetailPath('   '), '/kanji');
+    assert.equal(buildKanjiDetailPath(null), '/kanji');
+    assert.equal(buildKanjiDetailPath(undefined), '/kanji');
   });
 });
 

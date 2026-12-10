@@ -11,8 +11,18 @@ export default function KanjiCard({
   onReadings,
   kunReadings,
   meaning,
+  pendingEnrichment = false,
 }) {
   const detailUrl = `/kanji?char=${encodeURIComponent(character || '')}`;
+  const displayTitle = hanViet || (pendingEnrichment ? 'Đang tra cứu...' : character);
+  const displayStrokeLabel = pendingEnrichment
+    ? 'Đang tải nét...'
+    : strokeCount
+      ? `${strokeCount} nét`
+      : 'Chưa rõ nét';
+  const displayMeaning = pendingEnrichment
+    ? 'Đang tải dữ liệu chữ Hán...'
+    : meaning || 'Chữ Hán tiếng Nhật';
 
   return (
     <article className="p-space-md rounded-xl border border-surface-container-high hover:border-primary/50 bg-surface-bright hover:bg-surface-container-low flex flex-col justify-between space-y-space-sm transition-colors group">
@@ -23,20 +33,24 @@ export default function KanjiCard({
             <span className="font-kanji-headline text-3xl text-primary font-bold">{character}</span>
           </div>
           <div className="text-right">
-            <span className="text-label-sm font-label-sm bg-surface-container px-2 py-0.5 rounded text-on-surface font-bold">
-              {strokeCount ? `${strokeCount} nét` : 'Chưa rõ nét'}
+            <span
+              className={`text-label-sm font-label-sm bg-surface-container px-2 py-0.5 rounded text-on-surface font-bold ${
+                pendingEnrichment ? 'animate-pulse text-outline' : ''
+              }`}
+            >
+              {displayStrokeLabel}
             </span>
             <p className="text-label-sm font-label-sm text-outline mt-1">{jlptLevel}</p>
           </div>
         </div>
         <div className="mt-2">
           <div className="font-headline-sm font-headline-sm text-on-surface group-hover:text-primary transition-colors">
-            {hanViet}
+            {displayTitle}
           </div>
           <p className="text-body-sm font-body-sm text-on-surface-variant">
             On: {onReadings} • Kun: {kunReadings}
           </p>
-          <p className="text-label-sm font-label-sm text-secondary mt-1">Nghĩa: {meaning}</p>
+          <p className="text-label-sm font-label-sm text-secondary mt-1">Nghĩa: {displayMeaning}</p>
         </div>
       </Link>
 

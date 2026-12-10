@@ -112,7 +112,9 @@ export default function KanjiPage() {
       if (detail) {
         setSelectedKanji(detail);
         if (showSyncNotice) {
-          const isExternal = detail.hanViet && detail.hanViet.startsWith('HÁN TỰ (');
+          const isExternal = Boolean(
+            detail.externalSynced || (detail.hanViet && detail.hanViet.startsWith('HÁN TỰ ('))
+          );
           setLookupBanner({
             type: 'success',
             message: isExternal

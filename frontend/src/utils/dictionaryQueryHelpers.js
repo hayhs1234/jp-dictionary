@@ -47,3 +47,13 @@ export function buildTranslateBridgePath(text) {
   return `/translate?${params.toString()}`;
 }
 
+export function buildKanjiDetailPath(character) {
+  const clean = typeof character === 'string' ? character.trim() : '';
+  const firstChar = clean ? Array.from(clean)[0] : '';
+  if (!firstChar) {
+    return '/kanji';
+  }
+  const params = new URLSearchParams({ char: firstChar });
+  return `/kanji?${params.toString()}`;
+}
+

@@ -9,6 +9,10 @@ import {
   looksLikeSentenceQuery,
   buildTranslateBridgePath,
 } from '../../utils/dictionaryQueryHelpers.js';
+import {
+  getNextSuggestionIndex,
+  shouldConvertKanaInput,
+} from '../../utils/searchBarHelpers.js';
 
 export default function SearchBar({
   searchTerm = '',
@@ -25,25 +29,39 @@ export default function SearchBar({
   const [suggestions, setSuggestions] = useState([]);
   const [suggestionError, setSuggestionError] = useState('');
   const [showDropdown, setShowDropdown] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const [showVirtualKeyboard, setShowVirtualKeyboard] = useState(false);
   const dropdownRef = useRef(null);
   const inputRef = useRef(null);
+  const optionRefs = useRef([]);
   const suggestSeqRef = useRef(0);
   const isInputFocusedRef = useRef(false);
+  const isComposingRef = useRef(false);
+  const suppressNextSuggestRef = useRef(false);
+  const localInputRef = useRef(searchTerm);
 
   useEffect(() => {
-    setLocalInput(searchTerm);
+    if (searchTerm !== localInputRef.current) {
+      suppressNextSuggestRef.current = true;
+      localInputRef.current = searchTerm;
+      setLocalInput(searchTerm);
+    }
   }, [searchTerm]);
 
   // Debounced autocomplete suggestions fetch
   useEffect(() => {
+    if (suppressNextSuggestRef.current) {
+      suppressNextSuggestRef.current = false;
+      return undefined;
+    }
     const trimmed = localInput.trim();
     const seq = ++suggestSeqRef.current;
     if (!trimmed || trimmed.length < 1) {
       setSuggestions([]);
       setSuggestionError('');
+      setActiveIndex(-1);
       setShowDropdown(false);
-      return;
+      return undefined;
     }
 
     const timer = setTimeout(async () => {
@@ -52,10 +70,12 @@ export default function SearchBar({
         if (seq !== suggestSeqRef.current) return;
         setSuggestionError('');
         setSuggestions(items);
+        setActiveIndex(-1);
         setShowDropdown(items.length > 0 && isInputFocusedRef.current);
       } catch (err) {
         if (seq !== suggestSeqRef.current) return;
         setSuggestions([]);
+        setActiveIndex(-1);
         setSuggestionError(formatDictionaryError(err, 'Không thể tải gợi ý lúc này.'));
         setShowDropdown(isInputFocusedRef.current);
       }
@@ -64,11 +84,18 @@ export default function SearchBar({
     return () => clearTimeout(timer);
   }, [localInput]);
 
+  useEffect(() => {
+    if (activeIndex >= 0 && optionRefs.current[activeIndex]) {
+      optionRefs.current[activeIndex].scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeIndex]);
+
   // Close dropdown when clicking outside
   useEffect(() => {
     function handleClickOutside(event) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         isInputFocusedRef.current = false;
+        setActiveIndex(-1);
         setShowDropdown(false);
       }
     }
@@ -95,21 +122,45 @@ export default function SearchBar({
     { id: 'other', label: 'Khác' },
   ];
 
-  const handleInputChange = (e) => {
-    let val = e.target.value;
-    if (imeMode === 'kana') {
-      val = wanakana.toHiragana(val, { IMEMode: true });
+  const applyInputUpdate = (rawVal, { forceConvertKana = false } = {}) => {
+    let nextVal = rawVal;
+    if (
+      imeMode === 'kana' &&
+      (!isComposingRef.current || forceConvertKana) &&
+      shouldConvertKanaInput(rawVal)
+    ) {
+      nextVal = wanakana.toHiragana(rawVal, { IMEMode: true });
     }
-    setLocalInput(val);
+    localInputRef.current = nextVal;
+    setLocalInput(nextVal);
     if (onSearchChange) {
-      onSearchChange(val);
+      onSearchChange(nextVal);
     }
+  };
+
+  const handleInputChange = (e) => {
+    applyInputUpdate(e.target.value);
+  };
+
+  const handleCompositionStart = () => {
+    isComposingRef.current = true;
+  };
+
+  const handleCompositionEnd = (e) => {
+    isComposingRef.current = false;
+    applyInputUpdate(e.target.value, { forceConvertKana: true });
   };
 
   const handleImeModeChange = (newMode) => {
     setImeMode(newMode);
-    if (newMode === 'kana' && localInput && wanakana.isRomaji(localInput)) {
+    if (
+      newMode === 'kana' &&
+      localInput &&
+      shouldConvertKanaInput(localInput) &&
+      wanakana.isRomaji(localInput)
+    ) {
       const converted = wanakana.toHiragana(localInput);
+      localInputRef.current = converted;
       setLocalInput(converted);
       if (onSearchChange) onSearchChange(converted);
     }
@@ -120,9 +171,12 @@ export default function SearchBar({
 
   const handleClear = () => {
     suggestSeqRef.current++;
+    suppressNextSuggestRef.current = true;
+    localInputRef.current = '';
     setLocalInput('');
     setSuggestions([]);
     setSuggestionError('');
+    setActiveIndex(-1);
     setShowDropdown(false);
     if (onSearchChange) {
       onSearchChange('');
@@ -135,7 +189,9 @@ export default function SearchBar({
   const handleSubmit = (e) => {
     if (e) e.preventDefault();
     suggestSeqRef.current++;
+    suppressNextSuggestRef.current = true;
     setSuggestionError('');
+    setActiveIndex(-1);
     setShowDropdown(false);
     if (onSearchSubmit) {
       onSearchSubmit(localInput, { jlpt: selectedJlpt, type: selectedType });
@@ -144,8 +200,11 @@ export default function SearchBar({
 
   const handleSelectSuggestion = (item) => {
     suggestSeqRef.current++;
+    suppressNextSuggestRef.current = true;
+    localInputRef.current = item.term;
     setLocalInput(item.term);
     setSuggestionError('');
+    setActiveIndex(-1);
     setShowDropdown(false);
     if (onSearchChange) {
       onSearchChange(item.term);
@@ -155,9 +214,34 @@ export default function SearchBar({
     }
   };
 
+  const handleInputKeyDown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (suggestions.length === 0) return;
+      e.preventDefault();
+      if (!showDropdown) {
+        setShowDropdown(true);
+      }
+      setActiveIndex((prev) => getNextSuggestionIndex(prev, e.key, suggestions.length));
+      return;
+    }
+
+    if (e.key === 'Enter' && showDropdown && activeIndex >= 0 && suggestions[activeIndex]) {
+      e.preventDefault();
+      handleSelectSuggestion(suggestions[activeIndex]);
+      return;
+    }
+
+    if (e.key === 'Escape' && showDropdown) {
+      e.preventDefault();
+      setActiveIndex(-1);
+      setShowDropdown(false);
+    }
+  };
+
   const handleVirtualCharClick = (char) => {
     isInputFocusedRef.current = true;
     const nextVal = (localInput || '') + char;
+    localInputRef.current = nextVal;
     setLocalInput(nextVal);
     if (onSearchChange) onSearchChange(nextVal);
     if (inputRef.current) inputRef.current.focus();
@@ -167,6 +251,7 @@ export default function SearchBar({
     isInputFocusedRef.current = true;
     if (localInput && localInput.length > 0) {
       const nextVal = localInput.slice(0, -1);
+      localInputRef.current = nextVal;
       setLocalInput(nextVal);
       if (onSearchChange) onSearchChange(nextVal);
     }
@@ -175,13 +260,19 @@ export default function SearchBar({
 
   const handleVirtualClear = () => {
     suggestSeqRef.current++;
+    suppressNextSuggestRef.current = true;
+    localInputRef.current = '';
     setLocalInput('');
     setSuggestions([]);
     setSuggestionError('');
+    setActiveIndex(-1);
     setShowDropdown(false);
     if (onSearchChange) onSearchChange('');
     if (inputRef.current) inputRef.current.focus();
   };
+
+  const isVietnameseInKanaMode =
+    imeMode === 'kana' && Boolean(localInput.trim()) && !shouldConvertKanaInput(localInput);
 
   return (
     <section className="w-full bg-surface-container-lowest rounded-xl border border-surface-container-high p-space-lg shadow-sm">
@@ -246,6 +337,23 @@ export default function SearchBar({
           </div>
         </div>
 
+        {/* Vietnamese detected in Kana mode banner (placed above form so dropdown never covers it) */}
+        {isVietnameseInKanaMode && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-label-sm">
+            <span className="text-on-surface-variant flex items-center gap-1.5">
+              <Icon name="keyboard" className="text-base text-primary shrink-0" />
+              <span>Đang nhận diện tiếng Việt — tạm giữ nguyên chữ để tra nghĩa.</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => handleImeModeChange('romaji')}
+              className="font-semibold text-primary hover:underline shrink-0 cursor-pointer"
+            >
+              Chuyển sang Romaji / Tiếng Việt
+            </button>
+          </div>
+        )}
+
         {/* Main Input Bar with Autocomplete Dropdown */}
         <form onSubmit={handleSubmit} className="relative flex items-center" ref={dropdownRef}>
           <div className="absolute left-4 flex items-center pointer-events-none text-primary">
@@ -253,13 +361,34 @@ export default function SearchBar({
           </div>
           <input
             ref={inputRef}
+            id="dictionary-search-input"
+            name="q"
             type="text"
+            role="combobox"
+            aria-expanded={showDropdown && (suggestions.length > 0 || Boolean(suggestionError))}
+            aria-controls="dictionary-suggest-listbox"
+            aria-activedescendant={
+              activeIndex >= 0 && suggestions[activeIndex]
+                ? `dictionary-suggest-option-${activeIndex}`
+                : undefined
+            }
+            aria-autocomplete="list"
             value={localInput}
             onChange={handleInputChange}
+            onCompositionStart={handleCompositionStart}
+            onCompositionEnd={handleCompositionEnd}
+            onKeyDown={handleInputKeyDown}
             onFocus={() => {
               isInputFocusedRef.current = true;
               if (suggestions.length > 0 || suggestionError) {
                 setShowDropdown(true);
+              }
+            }}
+            onBlur={(e) => {
+              if (dropdownRef.current && !dropdownRef.current.contains(e.relatedTarget)) {
+                isInputFocusedRef.current = false;
+                setActiveIndex(-1);
+                setShowDropdown(false);
               }
             }}
             placeholder={
@@ -311,17 +440,35 @@ export default function SearchBar({
                   <div className="px-4 py-2 text-xs font-semibold text-outline bg-surface-container-low flex items-center justify-between">
                     <span>Gợi ý từ vựng phù hợp</span>
                     <span className="text-[11px] font-normal text-on-surface-variant">
-                      Nhấn Enter hoặc chọn từ
+                      ↑/↓ để chọn • Enter hoặc bấm chọn từ
                     </span>
                   </div>
-                  <div className="max-h-72 overflow-y-auto">
-                    {suggestions.map((item) => (
-                      <button
-                        key={`${item.id}-${item.term}`}
-                        type="button"
-                        onClick={() => handleSelectSuggestion(item)}
-                        className="w-full text-left px-4 py-3 hover:bg-surface-container flex items-center justify-between gap-space-md transition-colors"
-                      >
+                  <div
+                    id="dictionary-suggest-listbox"
+                    role="listbox"
+                    className="max-h-72 overflow-y-auto"
+                  >
+                    {suggestions.map((item, idx) => {
+                      const isActive = idx === activeIndex;
+                      return (
+                        <button
+                          key={`${item.id}-${item.term}`}
+                          id={`dictionary-suggest-option-${idx}`}
+                          ref={(el) => {
+                            optionRefs.current[idx] = el;
+                          }}
+                          role="option"
+                          aria-selected={isActive}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => handleSelectSuggestion(item)}
+                          className={`w-full text-left px-4 py-3 flex items-center justify-between gap-space-md transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-primary-fixed/40 text-on-surface'
+                              : 'hover:bg-surface-container'
+                          }`}
+                        >
                         <div className="flex items-center space-x-3">
                           <span className="font-kanji-headline text-lg font-bold text-primary">
                             {item.term}
@@ -345,8 +492,9 @@ export default function SearchBar({
                             </span>
                           )}
                         </div>
-                      </button>
-                    ))}
+                        </button>
+                      );
+                    })}
                   </div>
                 </>
               )}

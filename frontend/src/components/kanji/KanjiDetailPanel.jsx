@@ -107,7 +107,7 @@ export default function KanjiDetailPanel({
   }
 
   const isExternalAutoCached = Boolean(
-    kanji.hanViet && kanji.hanViet.startsWith('HÁN TỰ (')
+    kanji.externalSynced || (kanji.hanViet && kanji.hanViet.startsWith('HÁN TỰ ('))
   );
 
   return (

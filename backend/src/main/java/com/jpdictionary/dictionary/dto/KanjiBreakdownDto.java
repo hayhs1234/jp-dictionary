@@ -19,5 +19,11 @@ public class KanjiBreakdownDto {
     private String kunReadings;
     private String meaning;
     private String radicals;
+
+    @Builder.Default
+    private boolean pendingEnrichment = false;
+
+    @Builder.Default
+    private boolean externalSynced = false;
 }
 

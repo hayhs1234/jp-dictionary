@@ -1,5 +1,9 @@
 import { useState, useCallback, useRef } from 'react';
 import dictionaryService, { formatDictionaryError } from '../services/dictionaryService.js';
+import {
+  extractPendingKanjiChars,
+  mergeEnrichedKanjiIntoWord,
+} from '../utils/dictionaryKanjiEnrichment.js';
 
 const STORAGE_KEY = 'jp_dict_history';
 
@@ -46,8 +50,13 @@ export default function useDictionarySearch({
   const [historyItems, setHistoryItems] = useState(() => loadInitialHistory(defaultHistory));
 
   const detailCacheRef = useRef(new Map());
+  const kanjiCacheRef = useRef(new Map());
   const detailRequestSeqRef = useRef(0);
   const searchRequestSeqRef = useRef(0);
+  const criteriaRef = useRef({ searchTerm, selectedJlpt, selectedType });
+  criteriaRef.current = { searchTerm, selectedJlpt, selectedType };
+  const onSyncUrlParamsRef = useRef(onSyncUrlParams);
+  onSyncUrlParamsRef.current = onSyncUrlParams;
   const lastSearchRef = useRef({
     query: initialQuery,
     jlpt: initialJlpt,
@@ -85,59 +94,133 @@ export default function useDictionarySearch({
     }
   }, []);
 
-  const loadWordDetail = useCallback(async (summaryItem) => {
-    const seq = ++detailRequestSeqRef.current;
-    setDetailError('');
-    if (!summaryItem) {
-      setCurrentWord(null);
-      setIsDetailLoading(false);
-      return;
+  const enrichPendingKanji = useCallback((wordDetail, seq) => {
+    const pendingChars = extractPendingKanjiChars(wordDetail);
+    if (pendingChars.length === 0) {
+      return wordDetail;
     }
 
-    if (isFullWordDetail(summaryItem)) {
-      detailCacheRef.current.set(summaryItem.id, summaryItem);
-      setCurrentWord(summaryItem);
-      setIsDetailLoading(false);
-      return;
+    const immediateMap = new Map();
+    const charsToFetch = [];
+    for (const ch of pendingChars) {
+      if (kanjiCacheRef.current.has(ch)) {
+        immediateMap.set(ch, kanjiCacheRef.current.get(ch));
+      } else {
+        charsToFetch.push(ch);
+      }
     }
 
-    const cached = detailCacheRef.current.get(summaryItem.id);
-    if (cached) {
-      setCurrentWord(cached);
-      setIsDetailLoading(false);
-      return;
+    const initialMerged =
+      immediateMap.size > 0 ? mergeEnrichedKanjiIntoWord(wordDetail, immediateMap) : wordDetail;
+    if (initialMerged !== wordDetail && wordDetail?.id) {
+      detailCacheRef.current.set(wordDetail.id, initialMerged);
     }
 
-    setIsDetailLoading(true);
-    try {
-      const detail = await dictionaryService.getWordDetail(summaryItem.id, {
-        throwOnError: true,
+    if (charsToFetch.length === 0) {
+      return initialMerged;
+    }
+
+    Promise.allSettled(
+      charsToFetch.map(async (ch) => {
+        const resolved = await dictionaryService.getKanji(ch);
+        if (resolved) {
+          kanjiCacheRef.current.set(ch, resolved);
+        }
+        return [ch, resolved];
+      })
+    ).then((settled) => {
+      const resolvedMap = new Map();
+      for (const entry of settled) {
+        if (entry.status === 'fulfilled' && Array.isArray(entry.value)) {
+          const [ch, resolved] = entry.value;
+          resolvedMap.set(ch, resolved || null);
+        }
+      }
+      if (resolvedMap.size === 0) {
+        return;
+      }
+
+      if (wordDetail?.id) {
+        const cachedWord = detailCacheRef.current.get(wordDetail.id) || initialMerged;
+        const nextCached = mergeEnrichedKanjiIntoWord(cachedWord, resolvedMap);
+        detailCacheRef.current.set(wordDetail.id, nextCached);
+      }
+
+      if (seq !== detailRequestSeqRef.current) {
+        return;
+      }
+
+      setCurrentWord((prev) => {
+        if (!prev || prev.id !== wordDetail.id) {
+          return prev;
+        }
+        return mergeEnrichedKanjiIntoWord(prev, resolvedMap);
       });
-      if (seq !== detailRequestSeqRef.current) return;
-      detailCacheRef.current.set(summaryItem.id, detail);
-      setCurrentWord(detail);
-    } catch (err) {
-      if (seq === detailRequestSeqRef.current) {
-        setCurrentWord(summaryItem);
-        setDetailError(
-          formatDictionaryError(
-            err,
-            'Không thể tải đầy đủ chi tiết từ vựng. Đang hiển thị thông tin tóm tắt.'
-          )
-        );
-      }
-    } finally {
-      if (seq === detailRequestSeqRef.current) {
-        setIsDetailLoading(false);
-      }
-    }
+    });
+
+    return initialMerged;
   }, []);
+
+  const loadWordDetail = useCallback(
+    async (summaryItem) => {
+      const seq = ++detailRequestSeqRef.current;
+      setDetailError('');
+      if (!summaryItem) {
+        setCurrentWord(null);
+        setIsDetailLoading(false);
+        return;
+      }
+
+      if (isFullWordDetail(summaryItem)) {
+        detailCacheRef.current.set(summaryItem.id, summaryItem);
+        const prepared = enrichPendingKanji(summaryItem, seq);
+        setCurrentWord(prepared);
+        setIsDetailLoading(false);
+        return;
+      }
+
+      const cached = detailCacheRef.current.get(summaryItem.id);
+      if (cached) {
+        const prepared = enrichPendingKanji(cached, seq);
+        setCurrentWord(prepared);
+        setIsDetailLoading(false);
+        return;
+      }
+
+      setIsDetailLoading(true);
+      try {
+        const detail = await dictionaryService.getWordDetail(summaryItem.id, {
+          throwOnError: true,
+        });
+        if (seq !== detailRequestSeqRef.current) return;
+        detailCacheRef.current.set(summaryItem.id, detail);
+        const prepared = enrichPendingKanji(detail, seq);
+        setCurrentWord(prepared);
+      } catch (err) {
+        if (seq === detailRequestSeqRef.current) {
+          setCurrentWord(summaryItem);
+          setDetailError(
+            formatDictionaryError(
+              err,
+              'Không thể tải đầy đủ chi tiết từ vựng. Đang hiển thị thông tin tóm tắt.'
+            )
+          );
+        }
+      } finally {
+        if (seq === detailRequestSeqRef.current) {
+          setIsDetailLoading(false);
+        }
+      }
+    },
+    [enrichPendingKanji]
+  );
 
   const handleSearch = useCallback(
     async (query, filters = {}) => {
-      const termToSearch = query !== undefined ? query : searchTerm;
-      const jlptToUse = filters.jlpt !== undefined ? filters.jlpt : selectedJlpt;
-      const typeToUse = filters.type !== undefined ? filters.type : selectedType;
+      const currentCriteria = criteriaRef.current;
+      const termToSearch = query !== undefined ? query : currentCriteria.searchTerm;
+      const jlptToUse = filters.jlpt !== undefined ? filters.jlpt : currentCriteria.selectedJlpt;
+      const typeToUse = filters.type !== undefined ? filters.type : currentCriteria.selectedType;
       const pageToUse = filters.page !== undefined ? Math.max(0, filters.page) : 0;
 
       lastSearchRef.current = {
@@ -147,8 +230,8 @@ export default function useDictionarySearch({
         page: pageToUse,
       };
 
-      if (onSyncUrlParams && !filters.skipUrlSync) {
-        onSyncUrlParams(termToSearch, jlptToUse, typeToUse, pageToUse);
+      if (onSyncUrlParamsRef.current && !filters.skipUrlSync) {
+        onSyncUrlParamsRef.current(termToSearch, jlptToUse, typeToUse, pageToUse);
       }
 
       const searchSeq = ++searchRequestSeqRef.current;
@@ -207,11 +290,12 @@ export default function useDictionarySearch({
         }
       }
     },
-    [searchTerm, selectedJlpt, selectedType, pageSize, saveHistory, loadWordDetail, onSyncUrlParams]
+    [pageSize, saveHistory, loadWordDetail]
   );
 
   const syncCriteriaState = useCallback(({ q = '', jlpt = 'all', type = 'all', page = 0 } = {}) => {
     const safePage = Math.max(0, page);
+    criteriaRef.current = { searchTerm: q, selectedJlpt: jlpt, selectedType: type };
     setSearchTerm(q);
     setSelectedJlpt(jlpt);
     setSelectedType(type);
@@ -268,18 +352,22 @@ export default function useDictionarySearch({
 
   const handleJlptChange = useCallback(
     (lvl) => {
+      const { searchTerm: q, selectedType: type } = criteriaRef.current;
+      criteriaRef.current = { ...criteriaRef.current, selectedJlpt: lvl };
       setSelectedJlpt(lvl);
-      handleSearch(searchTerm, { jlpt: lvl, type: selectedType });
+      handleSearch(q, { jlpt: lvl, type });
     },
-    [handleSearch, searchTerm, selectedType]
+    [handleSearch]
   );
 
   const handleTypeChange = useCallback(
     (t) => {
+      const { searchTerm: q, selectedJlpt: jlpt } = criteriaRef.current;
+      criteriaRef.current = { ...criteriaRef.current, selectedType: t };
       setSelectedType(t);
-      handleSearch(searchTerm, { jlpt: selectedJlpt, type: t });
+      handleSearch(q, { jlpt, type: t });
     },
-    [handleSearch, searchTerm, selectedJlpt]
+    [handleSearch]
   );
 
   return {

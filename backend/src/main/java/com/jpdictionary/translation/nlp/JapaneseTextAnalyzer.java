@@ -3,6 +3,7 @@ package com.jpdictionary.translation.nlp;
 import com.atilika.kuromoji.ipadic.Token;
 import com.atilika.kuromoji.ipadic.Tokenizer;
 import com.jpdictionary.dictionary.dto.FuriganaSegmentDto;
+import com.jpdictionary.dictionary.service.util.JapaneseFuriganaBuilder;
 import com.jpdictionary.dictionary.service.util.JapaneseKanaNormalizer;
 import com.jpdictionary.translation.dto.ParticleNoteDto;
 import com.jpdictionary.translation.dto.TranslatedTokenDto;
@@ -75,6 +76,24 @@ public class JapaneseTextAnalyzer {
         return result;
     }
 
+    public List<FuriganaSegmentDto> extractSentenceFurigana(String japaneseText) {
+        if (japaneseText == null || japaneseText.isEmpty()) {
+            return List.of();
+        }
+        List<Token> rawTokens = tokenizer.tokenize(japaneseText);
+        List<FuriganaSegmentDto> segments = new ArrayList<>(rawTokens.size());
+        for (Token token : rawTokens) {
+            String surface = token.getSurface();
+            if (surface.isBlank()) {
+                segments.add(new FuriganaSegmentDto(surface, ""));
+                continue;
+            }
+            String hiraganaReading = resolveHiraganaReading(token.getReading(), surface);
+            segments.addAll(JapaneseFuriganaBuilder.build(surface, hiraganaReading));
+        }
+        return segments;
+    }
+
     public List<ParticleNoteDto> extractKeyParticles(List<TranslatedTokenDto> tokens) {
         if (tokens == null || tokens.isEmpty()) {
             return List.of();
@@ -111,7 +130,7 @@ public class JapaneseTextAnalyzer {
                 .partOfSpeechLabel(pos.label())
                 .particle(isParticle)
                 .particleHint(particleHint)
-                .furigana(buildFuriganaSegments(surface, hiraganaReading))
+                .furigana(JapaneseFuriganaBuilder.build(surface, hiraganaReading))
                 .build();
     }
 
@@ -131,67 +150,6 @@ public class JapaneseTextAnalyzer {
 
     static String katakanaToHiragana(String input) {
         return JapaneseKanaNormalizer.toHiragana(input);
-    }
-
-    private List<FuriganaSegmentDto> buildFuriganaSegments(String surface, String reading) {
-        if (!JapaneseKanaNormalizer.containsKanji(surface) || reading.isEmpty() || surface.equals(reading)) {
-            return List.of(FuriganaSegmentDto.builder().ruby(surface).rt(null).build());
-        }
-
-        int prefixLen = findMatchingKanaPrefix(surface, reading);
-        int suffixLen = findMatchingKanaSuffix(surface, reading, prefixLen);
-
-        List<FuriganaSegmentDto> segments = new ArrayList<>(3);
-        if (prefixLen > 0) {
-            segments.add(FuriganaSegmentDto.builder()
-                    .ruby(surface.substring(0, prefixLen))
-                    .rt(null)
-                    .build());
-        }
-
-        String kanjiCore = surface.substring(prefixLen, surface.length() - suffixLen);
-        String readingCore = reading.substring(prefixLen, reading.length() - suffixLen);
-        if (!kanjiCore.isEmpty()) {
-            String rt = readingCore.isEmpty() ? null : readingCore;
-            segments.add(FuriganaSegmentDto.builder().ruby(kanjiCore).rt(rt).build());
-        }
-
-        if (suffixLen > 0) {
-            segments.add(FuriganaSegmentDto.builder()
-                    .ruby(surface.substring(surface.length() - suffixLen))
-                    .rt(null)
-                    .build());
-        }
-        return segments;
-    }
-
-    private int findMatchingKanaPrefix(String surface, String reading) {
-        int maxLen = Math.min(surface.length(), reading.length());
-        int idx = 0;
-        while (idx < maxLen && !JapaneseKanaNormalizer.isKanji(surface.charAt(idx))) {
-            char surfaceHiragana = JapaneseKanaNormalizer.toHiraganaChar(surface.charAt(idx));
-            if (surfaceHiragana != reading.charAt(idx)) {
-                break;
-            }
-            idx++;
-        }
-        return idx;
-    }
-
-    private int findMatchingKanaSuffix(String surface, String reading, int prefixLen) {
-        int sIdx = surface.length() - 1;
-        int rIdx = reading.length() - 1;
-        int suffixLen = 0;
-        while (sIdx >= prefixLen && rIdx >= prefixLen && !JapaneseKanaNormalizer.isKanji(surface.charAt(sIdx))) {
-            char surfaceHiragana = JapaneseKanaNormalizer.toHiraganaChar(surface.charAt(sIdx));
-            if (surfaceHiragana != reading.charAt(rIdx)) {
-                break;
-            }
-            suffixLen++;
-            sIdx--;
-            rIdx--;
-        }
-        return suffixLen;
     }
 
     private record PosMapping(String code, String label) {

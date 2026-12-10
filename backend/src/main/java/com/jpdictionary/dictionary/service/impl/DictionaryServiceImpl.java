@@ -10,7 +10,9 @@ import com.jpdictionary.dictionary.dto.KanjiPageDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.SynonymDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
+import com.jpdictionary.dictionary.dto.WordFormDto;
 import com.jpdictionary.dictionary.dto.WordPageDto;
+import com.jpdictionary.dictionary.dto.WordReadingDto;
 import com.jpdictionary.dictionary.dto.WordSenseDto;
 import com.jpdictionary.dictionary.dto.WordSummaryDto;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
@@ -28,8 +30,14 @@ import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
 import com.jpdictionary.dictionary.service.DictionaryService;
 import com.jpdictionary.dictionary.service.external.KanjiExternalApiService;
 import com.jpdictionary.dictionary.service.search.DictionarySearchBackend;
+import com.jpdictionary.dictionary.service.util.JapaneseFuriganaBuilder;
+import com.jpdictionary.dictionary.service.util.JapaneseKanaNormalizer;
 import com.jpdictionary.dictionary.service.util.PitchAccentFormatter;
+import com.jpdictionary.translation.nlp.JapaneseTextAnalyzer;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -39,6 +47,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -57,6 +67,7 @@ public class DictionaryServiceImpl implements DictionaryService {
     private static final int DEFAULT_SUGGESTION_LIMIT = 8;
     private static final int DEFAULT_KANJI_PAGE_SIZE = 24;
     private static final int MAX_KANJI_PAGE_SIZE = 60;
+    private static final String LEGACY_FAKE_HAN_VIET_PREFIX = "HÁN TỰ (";
     private static final Map<String, Byte> JLPT_LEVEL_MAP = Map.of(
             "N5", (byte) 5,
             "N4", (byte) 4,
@@ -68,6 +79,18 @@ public class DictionaryServiceImpl implements DictionaryService {
     private final DictionarySearchBackend searchBackend;
     private final KanjiEntryRepository kanjiEntryRepository;
     private final KanjiExternalApiService kanjiExternalApiService;
+    private CacheManager cacheManager;
+    private JapaneseTextAnalyzer japaneseTextAnalyzer;
+
+    @Autowired(required = false)
+    public void setCacheManager(CacheManager cacheManager) {
+        this.cacheManager = cacheManager;
+    }
+
+    @Autowired(required = false)
+    public void setJapaneseTextAnalyzer(JapaneseTextAnalyzer japaneseTextAnalyzer) {
+        this.japaneseTextAnalyzer = japaneseTextAnalyzer;
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -167,13 +190,12 @@ public class DictionaryServiceImpl implements DictionaryService {
     }
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     @Cacheable(
             cacheNames = CacheConfig.WORD_DETAIL,
             key = "#id",
             condition = "#id != null && #id > 0",
-            unless = "#result == null || (#result.kanjiBreakdown != null "
-                    + "&& !#result.kanjiBreakdown.?[strokeCount == null].isEmpty())"
+            unless = "#result == null"
     )
     public WordDetailDto getWordDetail(Long id) {
         if (id == null || id <= 0) {
@@ -227,7 +249,6 @@ public class DictionaryServiceImpl implements DictionaryService {
     }
 
     @Override
-    @Transactional
     @Cacheable(
             cacheNames = CacheConfig.KANJI_DETAIL,
             key = "#character.trim().substring(0, 1)",
@@ -259,6 +280,7 @@ public class DictionaryServiceImpl implements DictionaryService {
         if (kanjiExternalApiService != null) {
             Optional<KanjiEntry> externalOpt = kanjiExternalApiService.fetchAndCacheKanji(ch);
             if (externalOpt.isPresent()) {
+                evictWordDetailCache();
                 return mapKanjiToDto(externalOpt.get());
             }
         }
@@ -274,6 +296,16 @@ public class DictionaryServiceImpl implements DictionaryService {
                 .build();
     }
 
+    private void evictWordDetailCache() {
+        if (cacheManager == null) {
+            return;
+        }
+        Cache wordDetailCache = cacheManager.getCache(CacheConfig.WORD_DETAIL);
+        if (wordDetailCache != null) {
+            wordDetailCache.clear();
+        }
+    }
+
     @Override
     @Transactional(readOnly = true)
     @Cacheable(cacheNames = CacheConfig.TRENDING_KANJI, key = "'default'")
@@ -281,26 +313,54 @@ public class DictionaryServiceImpl implements DictionaryService {
         List<KanjiEntry> trending = kanjiEntryRepository.findTopTrendingKanji(PageRequest.of(0, 4));
         if (trending.isEmpty()) {
             return new ArrayList<>(List.of(
-                    resolveKanjiDetail("桜"),
-                    resolveKanjiDetail("雨"),
-                    resolveKanjiDetail("木"),
-                    resolveKanjiDetail("日")));
+                    buildPendingKanjiPlaceholder("桜"),
+                    buildPendingKanjiPlaceholder("雨"),
+                    buildPendingKanjiPlaceholder("木"),
+                    buildPendingKanjiPlaceholder("日")));
         }
         return trending.stream().map(this::mapKanjiToDto).collect(Collectors.toCollection(ArrayList::new));
     }
 
     private KanjiBreakdownDto mapKanjiToDto(KanjiEntry k) {
+        String normalizedHanViet = normalizeHanViet(k.getHanViet());
         return KanjiBreakdownDto.builder()
                 .id(k.getId())
                 .character(k.getCharacterText())
                 .strokeCount(k.getStrokeCount())
                 .jlptLevel(k.getJlptLevel() != null ? "Cấp độ " + k.getJlptLevel() : "Thường dùng")
-                .hanViet(k.getHanViet())
+                .hanViet(normalizedHanViet)
                 .onReadings(k.getOnReadings() != null ? k.getOnReadings() : "-")
                 .kunReadings(k.getKunReadings() != null ? k.getKunReadings() : "-")
                 .meaning(k.getMeaning())
                 .radicals(k.getRadicals())
+                .pendingEnrichment(false)
+                .externalSynced(normalizedHanViet.isEmpty())
                 .build();
+    }
+
+    private KanjiBreakdownDto buildPendingKanjiPlaceholder(String ch) {
+        return KanjiBreakdownDto.builder()
+                .character(ch)
+                .strokeCount(null)
+                .jlptLevel("Chưa đồng bộ")
+                .hanViet("")
+                .onReadings("-")
+                .kunReadings("-")
+                .meaning("")
+                .pendingEnrichment(true)
+                .externalSynced(false)
+                .build();
+    }
+
+    private String normalizeHanViet(String rawHanViet) {
+        if (rawHanViet == null || rawHanViet.isBlank()) {
+            return "";
+        }
+        String trimmed = rawHanViet.trim();
+        if (trimmed.startsWith(LEGACY_FAKE_HAN_VIET_PREFIX)) {
+            return "";
+        }
+        return trimmed;
     }
 
     private String normalizeKanjiJlptFilter(String jlpt) {
@@ -328,8 +388,9 @@ public class DictionaryServiceImpl implements DictionaryService {
         String romaji = primaryReading != null ? primaryReading.getRomaji() : "";
 
         List<WordSenseDto> senseDtos = mapSenses(entry.getSenses());
-        String primaryMeaning = resolvePrimaryMeaning(senseDtos);
-        String pos = resolvePrimaryPos(senseDtos, targetCategory);
+        WordSenseDto primarySense = resolvePrimarySense(senseDtos, targetCategory);
+        String primaryMeaning = resolvePrimaryMeaning(senseDtos, primarySense);
+        String pos = primarySense != null ? primarySense.getPartOfSpeech() : "";
         String jlptStr = entry.getJlptLevel() != null ? "N" + entry.getJlptLevel() : "N/A";
 
         return WordSummaryDto.builder()
@@ -343,7 +404,7 @@ public class DictionaryServiceImpl implements DictionaryService {
                 .partOfSpeech(pos)
                 .primaryMeaning(primaryMeaning)
                 .senseCount(senseDtos.size())
-                .furiganaSegments(buildFuriganaSegments(kanji, hiragana))
+                .furiganaSegments(JapaneseFuriganaBuilder.build(kanji, hiragana))
                 .build();
     }
 
@@ -357,16 +418,17 @@ public class DictionaryServiceImpl implements DictionaryService {
         String romaji = primaryReading != null ? primaryReading.getRomaji() : "";
 
         List<WordSenseDto> senseDtos = mapSenses(entry.getSenses());
-        String primaryMeaning = resolvePrimaryMeaning(senseDtos);
-        String detailedMeaning = resolveDetailedMeaning(senseDtos, primaryMeaning);
-        String pos = resolvePrimaryPos(senseDtos, targetCategory);
+        WordSenseDto primarySense = resolvePrimarySense(senseDtos, targetCategory);
+        String primaryMeaning = resolvePrimaryMeaning(senseDtos, primarySense);
+        String detailedMeaning = resolveDetailedMeaning(primarySense, primaryMeaning);
+        String pos = primarySense != null ? primarySense.getPartOfSpeech() : "";
 
         String jlptStr = entry.getJlptLevel() != null ? "N" + entry.getJlptLevel() : "N/A";
         String hanViet = buildHanVietString(kanji, kanjiMap);
 
         List<KanjiBreakdownDto> kanjiList = extractKanjiBreakdown(kanji, kanjiMap);
         List<ExampleSentenceDto> exampleDtos = mapExamples(entry.getExamples());
-        List<FuriganaSegmentDto> segments = buildFuriganaSegments(kanji, hiragana);
+        List<FuriganaSegmentDto> segments = JapaneseFuriganaBuilder.build(kanji, hiragana);
 
         return WordDetailDto.builder()
                 .id(entry.getId())
@@ -379,12 +441,61 @@ public class DictionaryServiceImpl implements DictionaryService {
                 .partOfSpeech(pos)
                 .primaryMeaning(primaryMeaning)
                 .detailedMeaning(detailedMeaning)
+                .forms(mapForms(entry.getForms()))
+                .readings(mapReadings(entry.getReadings()))
                 .senses(senseDtos)
                 .furiganaSegments(segments)
                 .kanjiBreakdown(kanjiList)
                 .examples(exampleDtos)
                 .synonyms(mapSynonyms(entry.getSynonyms()))
                 .build();
+    }
+
+    private List<WordFormDto> mapForms(List<DictionaryForm> forms) {
+        if (forms == null || forms.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, WordFormDto> deduplicated = new LinkedHashMap<>();
+        forms.stream()
+                .sorted(Comparator.comparing((DictionaryForm f) -> !Boolean.TRUE.equals(f.getIsPrimary())))
+                .forEach(form -> addFormIfValid(deduplicated, form));
+        return new ArrayList<>(deduplicated.values());
+    }
+
+    private void addFormIfValid(Map<String, WordFormDto> target, DictionaryForm form) {
+        if (form == null || form.getWrittenForm() == null || form.getWrittenForm().isBlank()) {
+            return;
+        }
+        String written = form.getWrittenForm().trim();
+        target.putIfAbsent(written, WordFormDto.builder()
+                .writtenForm(written)
+                .formType(form.getFormType() != null ? form.getFormType() : "OTHER")
+                .primary(Boolean.TRUE.equals(form.getIsPrimary()))
+                .build());
+    }
+
+    private List<WordReadingDto> mapReadings(List<DictionaryReading> readings) {
+        if (readings == null || readings.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, WordReadingDto> deduplicated = new LinkedHashMap<>();
+        readings.stream()
+                .sorted(Comparator.comparing((DictionaryReading r) -> !Boolean.TRUE.equals(r.getIsPrimary())))
+                .forEach(reading -> addReadingIfValid(deduplicated, reading));
+        return new ArrayList<>(deduplicated.values());
+    }
+
+    private void addReadingIfValid(Map<String, WordReadingDto> target, DictionaryReading reading) {
+        if (reading == null || reading.getReading() == null || reading.getReading().isBlank()) {
+            return;
+        }
+        String cleanReading = reading.getReading().trim();
+        target.putIfAbsent(cleanReading, WordReadingDto.builder()
+                .reading(cleanReading)
+                .romaji(reading.getRomaji() != null ? reading.getRomaji().trim() : "")
+                .pitchAccent(PitchAccentFormatter.format(reading))
+                .primary(Boolean.TRUE.equals(reading.getIsPrimary()))
+                .build());
     }
 
     private String extractPrimaryKanji(DictionaryEntry entry) {
@@ -461,30 +572,49 @@ public class DictionaryServiceImpl implements DictionaryService {
         return "";
     }
 
-    private String resolvePrimaryMeaning(List<WordSenseDto> senses) {
-        return senses.isEmpty() ? "" : senses.get(0).getMeaning();
+    private WordSenseDto resolvePrimarySense(List<WordSenseDto> senses, PosCategory targetCategory) {
+        if (senses == null || senses.isEmpty()) {
+            return null;
+        }
+        if (targetCategory == null || targetCategory == PosCategory.ALL) {
+            return senses.get(0);
+        }
+        WordSenseDto matched = findMatchingSense(senses, targetCategory);
+        return matched != null ? matched : senses.get(0);
     }
 
-    private String resolveDetailedMeaning(List<WordSenseDto> senses, String defaultMeaning) {
-        if (senses.isEmpty()) {
-            return defaultMeaning;
-        }
-        String detailed = senses.get(0).getDetailedMeaning();
-        return (detailed != null && !detailed.isEmpty()) ? detailed : defaultMeaning;
-    }
-
-    private String resolvePrimaryPos(List<WordSenseDto> senses, PosCategory targetCategory) {
-        if (senses.isEmpty()) {
-            return "";
-        }
-        if (targetCategory != null && targetCategory != PosCategory.ALL) {
-            for (WordSenseDto s : senses) {
-                if (matchesSenseCategory(s, targetCategory)) {
-                    return s.getPartOfSpeech();
+    private WordSenseDto findMatchingSense(List<WordSenseDto> senses, PosCategory targetCategory) {
+        WordSenseDto firstCategoryMatch = null;
+        for (WordSenseDto s : senses) {
+            if (matchesSenseCategory(s, targetCategory)) {
+                if (hasNonBlankMeaning(s)) {
+                    return s;
+                }
+                if (firstCategoryMatch == null) {
+                    firstCategoryMatch = s;
                 }
             }
         }
-        return senses.get(0).getPartOfSpeech();
+        return firstCategoryMatch;
+    }
+
+    private boolean hasNonBlankMeaning(WordSenseDto sense) {
+        return sense != null && sense.getMeaning() != null && !sense.getMeaning().isBlank();
+    }
+
+    private String resolvePrimaryMeaning(List<WordSenseDto> senses, WordSenseDto primarySense) {
+        if (hasNonBlankMeaning(primarySense)) {
+            return primarySense.getMeaning();
+        }
+        return (senses == null || senses.isEmpty()) ? "" : senses.get(0).getMeaning();
+    }
+
+    private String resolveDetailedMeaning(WordSenseDto primarySense, String defaultMeaning) {
+        if (primarySense == null) {
+            return defaultMeaning;
+        }
+        String detailed = primarySense.getDetailedMeaning();
+        return (detailed != null && !detailed.isEmpty()) ? detailed : defaultMeaning;
     }
 
     private boolean matchesSenseCategory(WordSenseDto sense, PosCategory targetCategory) {
@@ -511,12 +641,20 @@ public class DictionaryServiceImpl implements DictionaryService {
                     .id(ex.getId())
                     .japaneseText(ex.getJapaneseText())
                     .reading(ex.getReading())
+                    .furiganaSegments(resolveExampleFurigana(ex.getJapaneseText()))
                     .translation(trans)
-                    .context("Đời sống thường nhật")
-                    .level("Chuẩn JLPT")
                     .build());
         }
         return dtos;
+    }
+
+    private List<FuriganaSegmentDto> resolveExampleFurigana(String japaneseText) {
+        if (japaneseTextAnalyzer == null
+                || japaneseText == null
+                || !JapaneseKanaNormalizer.containsKanji(japaneseText)) {
+            return Collections.emptyList();
+        }
+        return japaneseTextAnalyzer.extractSentenceFurigana(japaneseText);
     }
 
     private List<KanjiBreakdownDto> extractKanjiBreakdown(String text, Map<String, KanjiEntry> kanjiMap) {
@@ -531,7 +669,7 @@ public class DictionaryServiceImpl implements DictionaryService {
             if (entry != null) {
                 list.add(mapKanjiToDto(entry));
             } else {
-                list.add(fetchExternalOrDefaultKanji(ch));
+                list.add(buildPendingKanjiPlaceholder(ch));
             }
         }
         return list;
@@ -565,9 +703,8 @@ public class DictionaryServiceImpl implements DictionaryService {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (isKanji(c)) {
-                KanjiEntry entry = map.get(String.valueOf(c));
-                if (entry != null && entry.getHanViet() != null) {
-                    String hv = entry.getHanViet().split(" ")[0];
+                String hv = extractHanVietToken(map.get(String.valueOf(c)));
+                if (!hv.isEmpty()) {
                     if (!sb.isEmpty()) {
                         sb.append(" ");
                     }
@@ -578,41 +715,21 @@ public class DictionaryServiceImpl implements DictionaryService {
         return sb.toString();
     }
 
-    private List<FuriganaSegmentDto> buildFuriganaSegments(String kanji, String hiragana) {
-        List<FuriganaSegmentDto> list = new ArrayList<>();
-        if (kanji == null || kanji.isEmpty()) {
-            return list;
+    private String extractHanVietToken(KanjiEntry entry) {
+        if (entry == null) {
+            return "";
         }
-        if (hiragana == null || hiragana.isEmpty() || kanji.equals(hiragana)) {
-            list.add(new FuriganaSegmentDto(kanji, ""));
-            return list;
+        String normalized = normalizeHanViet(entry.getHanViet());
+        if (normalized.isEmpty()) {
+            return "";
         }
-
-        // Dynamic okurigana matching: find common trailing kana
-        int kLen = kanji.length();
-        int hLen = hiragana.length();
-        int suffixLen = calculateCommonSuffixLength(kanji, hiragana, kLen, hLen);
-
-        if (suffixLen > 0 && suffixLen < kLen && suffixLen < hLen) {
-            String kanjiStem = kanji.substring(0, kLen - suffixLen);
-            String hiraganaStem = hiragana.substring(0, hLen - suffixLen);
-            String okurigana = kanji.substring(kLen - suffixLen);
-            list.add(new FuriganaSegmentDto(kanjiStem, hiraganaStem));
-            list.add(new FuriganaSegmentDto(okurigana, ""));
-            return list;
+        String[] parts = normalized.split("[\\s,;]+");
+        for (String part : parts) {
+            if (!part.isEmpty()) {
+                return part;
+            }
         }
-
-        list.add(new FuriganaSegmentDto(kanji, hiragana));
-        return list;
-    }
-
-    private int calculateCommonSuffixLength(String kanji, String hiragana, int kLen, int hLen) {
-        int suffixLen = 0;
-        while (suffixLen < kLen && suffixLen < hLen
-                && kanji.charAt(kLen - 1 - suffixLen) == hiragana.charAt(hLen - 1 - suffixLen)) {
-            suffixLen++;
-        }
-        return suffixLen;
+        return "";
     }
 
     private List<SynonymDto> mapSynonyms(List<DictionarySynonym> synonyms) {

@@ -1,4 +1,6 @@
+import { Link } from 'react-router-dom';
 import Icon from '../common/Icon.jsx';
+import { buildKanjiDetailPath } from '../../utils/dictionaryQueryHelpers.js';
 
 export default function SidebarWidgets({
   historyItems = [],
@@ -80,17 +82,17 @@ export default function SidebarWidgets({
         </div>
         <div className="space-y-2">
           {displayTrending.map((item) => (
-            <div
+            <Link
               key={item.character}
-              onClick={() => onSelectHistory && onSelectHistory(item.character)}
-              className="flex items-center justify-between p-2 rounded-lg bg-surface-bright hover:bg-surface-container-low border border-surface-container-high cursor-pointer transition-colors"
+              to={buildKanjiDetailPath(item.character)}
+              className="flex items-center justify-between p-2 rounded-lg bg-surface-bright hover:bg-surface-container-low border border-surface-container-high hover:border-primary/40 cursor-pointer transition-colors group"
             >
               <div className="flex items-center space-x-2">
                 <span className="w-8 h-8 rounded bg-surface-container flex items-center justify-center font-bold text-primary">
                   {item.character}
                 </span>
                 <div>
-                  <p className="text-label-md font-label-md font-bold text-on-surface">
+                  <p className="text-label-md font-label-md font-bold text-on-surface group-hover:text-primary transition-colors">
                     {item.hanViet || item.character}
                   </p>
                   <p className="text-label-sm font-label-sm text-outline">
@@ -101,7 +103,7 @@ export default function SidebarWidgets({
               <span className="bg-surface-container px-2 py-0.5 rounded text-label-sm font-label-sm font-bold text-on-surface-variant">
                 {item.jlpt || item.jlptLevel || 'JLPT'}
               </span>
-            </div>
+            </Link>
           ))}
         </div>
       </div>

@@ -7,6 +7,7 @@ FROM eclipse-temurin:21-jdk-alpine AS builder
 WORKDIR /app
 
 # Cache Maven dependencies
+ARG MVNW_REPOURL=https://maven-central.storage-download.googleapis.com/maven2
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 RUN chmod +x mvnw && ./mvnw dependency:go-offline -B

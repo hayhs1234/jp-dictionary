@@ -242,7 +242,7 @@ class AuthSecurityIntegrationTest {
                                 .thenAnswer(inv -> storedUser.get() != null);
                 when(userRepository.existsByUsernameIgnoreCase("new_learner"))
                                 .thenAnswer(inv -> storedUser.get() != null);
-                when(pendingRegistrationRepository.findByEmailIgnoreCase("newuser@gmail.com"))
+                when(pendingRegistrationRepository.findByEmailForUpdate("newuser@gmail.com"))
                                 .thenAnswer(inv -> Optional.ofNullable(storedPending.get()));
                 when(pendingRegistrationRepository.save(any(PendingRegistration.class))).thenAnswer(inv -> {
                         PendingRegistration pending = inv.getArgument(0);

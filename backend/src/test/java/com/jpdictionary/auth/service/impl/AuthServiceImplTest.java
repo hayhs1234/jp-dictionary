@@ -11,6 +11,9 @@ import com.jpdictionary.auth.security.JwtProperties;
 import com.jpdictionary.auth.security.JwtService;
 import com.jpdictionary.auth.security.TokenRevocationService;
 import com.jpdictionary.auth.security.UserPrincipal;
+import com.jpdictionary.common.exception.RateLimitExceededException;
+import com.jpdictionary.config.RateLimitProperties;
+import com.jpdictionary.config.RateLimitService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 import java.time.Instant;
@@ -27,7 +31,10 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -46,6 +53,10 @@ class AuthServiceImplTest {
     @Mock
     private TokenRevocationService tokenRevocationService;
 
+    @Mock
+    private RateLimitService rateLimitService;
+
+    private RateLimitProperties rateLimitProperties;
     private AuthServiceImpl authService;
     private User sampleUser;
 
@@ -53,12 +64,19 @@ class AuthServiceImplTest {
     void setUp() {
         JwtProperties jwtProperties = new JwtProperties();
         jwtProperties.setExpirationMs(86400000L);
+        rateLimitProperties = new RateLimitProperties();
+        lenient().when(rateLimitService.check(anyString(), anyString(), any()))
+                .thenReturn(new RateLimitService.RateLimitDecision(true, 5L, 5L, 0L));
+        lenient().when(rateLimitService.consume(anyString(), anyString(), any()))
+                .thenReturn(new RateLimitService.RateLimitDecision(true, 5L, 4L, 0L));
         authService = new AuthServiceImpl(
                 authenticationManager,
                 userRepository,
                 jwtService,
                 jwtProperties,
-                tokenRevocationService
+                tokenRevocationService,
+                rateLimitService,
+                rateLimitProperties
         );
         sampleUser = User.builder()
                 .id(1L)
@@ -122,6 +140,24 @@ class AuthServiceImplTest {
         List<UserProfileDto> users = authService.listAllUsers();
         assertEquals(1, users.size());
         assertNotNull(users.get(0).getEmail());
+    }
+
+    @Test
+    @DisplayName("Should block login when account failed-attempt threshold is reached and track failures")
+    void testAccountFailedLoginRateLimit() {
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenThrow(new BadCredentialsException("Bad credentials"));
+
+        assertThrows(BadCredentialsException.class,
+                () -> authService.login(new LoginRequest("komorebi_user", "WrongPass")));
+        verify(rateLimitService).consume(
+                "login_fail", "komorebi_user", rateLimitProperties.getLoginAccountFail());
+
+        when(rateLimitService.check("login_fail", "komorebi_user", rateLimitProperties.getLoginAccountFail()))
+                .thenReturn(new RateLimitService.RateLimitDecision(false, 5L, 0L, 120L));
+
+        assertThrows(RateLimitExceededException.class,
+                () -> authService.login(new LoginRequest("komorebi_user", "User@123")));
     }
 }
 

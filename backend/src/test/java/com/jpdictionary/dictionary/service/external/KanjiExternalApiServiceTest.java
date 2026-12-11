@@ -1,5 +1,8 @@
 package com.jpdictionary.dictionary.service.external;
 
+import com.jpdictionary.common.exception.RateLimitExceededException;
+import com.jpdictionary.config.RateLimitProperties;
+import com.jpdictionary.config.RateLimitService;
 import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
 import com.sun.net.httpserver.HttpServer;
@@ -26,6 +29,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -235,6 +239,21 @@ class KanjiExternalApiServiceTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    @DisplayName("Should enforce external API quota when kanji lookup misses local DB")
+    void testExternalKanjiLookupRateLimit() {
+        RateLimitService mockRateLimit = org.mockito.Mockito.mock(RateLimitService.class);
+        RateLimitProperties props = new RateLimitProperties();
+        apiService.setRateLimitService(mockRateLimit);
+        apiService.setRateLimitProperties(props);
+
+        when(kanjiEntryRepository.findByCharacterText("苺")).thenReturn(Optional.empty());
+        when(mockRateLimit.consume("kanji_external", "global", props.getKanjiExternal()))
+                .thenReturn(new RateLimitService.RateLimitDecision(false, 20L, 0L, 45L));
+
+        assertThrows(RateLimitExceededException.class, () -> apiService.fetchAndCacheKanji("苺"));
     }
 
     private HttpServer startStubServer(int statusCode, String body, AtomicReference<String> capturedRawPath)

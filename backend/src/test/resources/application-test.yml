@@ -12,6 +12,13 @@ spring:
       - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
       - org.springframework.boot.autoconfigure.mail.MailSenderAutoConfiguration
 app:
+  jwt:
+    secret: test-only-jwt-secret-key-minimum-32-bytes-0123456789
+    revocation:
+      store: memory
+  rate-limit:
+    enabled: false
+    store: memory
   search-index:
     sync-on-startup: false
   search:

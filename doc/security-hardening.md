@@ -1,0 +1,176 @@
+# Tăng cường bảo mật hệ thống (`security-hardening`)
+
+**Trạng thái:** Đang triển khai (đã hoàn thành toàn bộ nhóm `P0` và `P1`)  
+**Cập nhật lần cuối:** 2026-12-11
+
+> **Mục tiêu:** Theo dõi tiến trình khắc phục các lỗ hổng và điểm yếu bảo mật được phát hiện ở Backend (Spring Boot), Frontend (React/Vite), Nginx/Docker và scripts theo thứ tự ưu tiên từ `P0` (khẩn cấp) đến `P3` (vệ sinh vận hành).
+
+---
+
+## Tổng quan tiến độ
+
+| Mức độ | Tổng số hạng mục | Đã hoàn thành |
+| --- | :---: | :---: |
+| **P0 — Khẩn cấp (Critical / Blocking Prod)** | 3 | 3 |
+| **P1 — Ưu tiên cao (High)** | 2 | 2 |
+| **P2 — Trung bình (Medium)** | 5 | 0 |
+| **P3 — Thấp / Vận hành (Low)** | 2 | 0 |
+
+---
+
+## 1. Ưu tiên P0 — Khắc phục khẩn cấp trước khi triển khai
+
+- [x] **P0.1 — Loại bỏ JWT Secret hardcode & ép kiểm tra độ mạnh khóa**
+  - **Vấn đề:** `app.jwt.secret` đang bị gán cứng giá trị hex trong `backend/src/main/resources/application.yml` (không đọc biến môi trường), giúp bất kỳ ai có mã nguồn hoặc file `.jar` tự ký JWT (kể cả `ROLE_ADMIN`).
+  - **File đã sửa:**
+    - `backend/src/main/resources/application.yml` (đổi sang `${JWT_SECRET:}`)
+    - `backend/src/test/resources/application-test.yml` (bổ sung secret riêng cho profile `test`)
+    - `backend/src/main/java/com/jpdictionary/auth/security/JwtService.java` (validate fail-fast khi khởi tạo & cache `SecretKey`)
+    - `backend/src/test/java/com/jpdictionary/auth/security/JwtServiceTest.java` (thêm unit/context tests kiểm tra thiếu/yếu secret)
+    - `backend/.env.example` (bổ sung mẫu `JWT_SECRET=`)
+  - **Kết quả kiểm tra:** `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 211/211 tests pass.
+
+- [x] **P0.2 — Tách profile `dev` khỏi mặc định & loại bỏ thông tin xác thực yếu mặc định**
+  - **Vấn đề:** `application.yml` đặt `spring.profiles.active: dev`, khiến môi trường chạy mặc định tự seed tài khoản `komorebi_admin`/`Admin@123`, bật log SQL `TRACE`, tắt TLS MySQL (`useSSL=false`) và dùng mật khẩu DB mặc định `123456`. `docker-compose.yml` cũng fallback mật khẩu yếu cho MySQL/Meilisearch và không đặt mật khẩu cho Redis.
+  - **File đã sửa / tạo mới:**
+    - `backend/src/main/resources/application.yml` (xóa `spring.profiles.active: dev`, thêm `spring.data.redis.host/port/password`)
+    - `backend/src/main/resources/application-prod.yml` *(tạo mới — `sslMode=REQUIRED`, tắt `show-sql`, tắt `baseline-on-migrate`, log `WARN`, không đặt mật khẩu fallback)*
+    - `backend/src/main/resources/application-dev.yml` (bỏ fallback `123456` khỏi `DB_PASSWORD`, thêm `app.auth.demo-users.enabled`)
+    - `backend/src/main/java/com/jpdictionary/auth/config/AuthDemoDataInitializer.java` (thêm `@ConditionalOnProperty` kết hợp `@Profile("dev")`)
+    - `docker-compose.yml` (yêu cầu bắt buộc `DB_PASSWORD`, `REDIS_PASSWORD` với `--requirepass` + `REDISCLI_AUTH`, `MEILISEARCH_API_KEY`, bind port `127.0.0.1`)
+    - `backend/Dockerfile` (đặt `ENV SPRING_PROFILES_ACTIVE=prod`)
+    - `backend/.env.example`, `.env.example`, `.gitignore`
+    - `backend/src/test/java/com/jpdictionary/config/ProfileSecurityConfigTest.java` (4 tests xác minh cấu hình profile & secrets)
+  - **Kết quả kiểm tra:** `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 215/215 tests pass; `docker compose config -q` → exit 0.
+
+- [x] **P0.3 — Lưu trữ thu hồi JWT trên Redis thay cho `ConcurrentHashMap` trong RAM**
+  - **Vấn đề:** `TokenRevocationService` đang lưu token đã logout trong `ConcurrentHashMap`. Khi restart server hoặc chạy nhiều instance, token đã logout (hạn 24h) vẫn dùng lại được; ngoài ra map chỉ dọn khi `size() > 1000`.
+  - **File đã sửa / tạo mới:**
+    - `backend/src/main/java/com/jpdictionary/auth/security/JwtProperties.java` (thêm nested `Revocation` config: `store`, `keyPrefix`, `memoryMaxEntries`)
+    - `backend/src/main/java/com/jpdictionary/auth/security/TokenRevocationService.java` (hỗ trợ Redis qua `StringRedisTemplate` với key `auth:revoked:<sha256>` + TTL theo `expiresAt`, fail-fast nếu thiếu bean Redis khi cấu hình `redis`; fallback Caffeine cache có giới hạn `maximumSize` & `Expiry` khi chạy mode `memory`)
+    - `backend/src/main/resources/application.yml`, `application-prod.yml` (mặc định `store: ${TOKEN_REVOCATION_STORE:redis}`)
+    - `backend/src/main/resources/application-dev.yml` (mặc định `store: ${TOKEN_REVOCATION_STORE:memory}`), `backend/src/test/resources/application-test.yml` (`store: memory`)
+    - `backend/.env.example` (bổ sung `TOKEN_REVOCATION_STORE=memory`)
+    - `backend/src/test/java/com/jpdictionary/auth/security/TokenRevocationServiceTest.java` (4 unit tests cho Redis & Caffeine)
+    - `backend/src/test/java/com/jpdictionary/config/ProfileSecurityConfigTest.java` (xác minh cấu hình `redis` mặc định ở `application-prod.yml`)
+  - **Ghi chú mở rộng sau:** `token_version` trên bảng `users` giữ lại cho pha sau khi bổ sung chức năng đổi mật khẩu hoặc khóa/thu hồi phiên từ màn hình Admin.
+  - **Kết quả kiểm tra:** `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 219/219 tests pass.
+
+---
+
+## 2. Ưu tiên P1 — Bảo vệ bề mặt công khai & chống lạm dụng (High)
+
+- [x] **P1.1 — Áp dụng Rate Limiting cho `/auth/**`, `/translate/**` và `/dictionary/kanji/**`**
+  - **Vấn đề:** `POST /api/translate` mở công khai không giới hạn tần suất (dễ cạn quota Google Cloud Translation / bị Google Free chặn IP / quá tải Kuromoji); `POST /api/auth/login` không chống brute-force; `POST /api/auth/register` có thể bị lợi dụng spam OTP theo nhiều email; `/dictionary/kanji/{character}` gọi ra `kanjiapi.dev` không giới hạn.
+  - **File đã sửa / tạo mới:**
+    - `backend/src/main/java/com/jpdictionary/config/RateLimitProperties.java`, `RateLimitService.java` *(tạo mới — fixed-window atomic Lua script trên Redis + fallback Caffeine cache giới hạn kích thước cho `memory`)*
+    - `backend/src/main/java/com/jpdictionary/config/RateLimitFilter.java` *(tạo mới — `OncePerRequestFilter` trả `429` + `Retry-After` + `X-RateLimit-*`, chống giả mạo IP mặc định qua `trust-forwarded-headers: false`)*
+    - `backend/src/main/java/com/jpdictionary/config/SecurityConfig.java` (gắn sau `JwtAuthenticationFilter` + `FilterRegistrationBean` tắt auto-register)
+    - `backend/src/main/java/com/jpdictionary/auth/service/impl/AuthServiceImpl.java` (chặn brute-force theo tài khoản sau 5 lần sai/5 phút, tự reset khi đăng nhập đúng)
+    - `backend/src/main/java/com/jpdictionary/dictionary/service/external/KanjiExternalApiService.java` (giới hạn quota outbound gọi `kanjiapi.dev`)
+    - `backend/src/main/java/com/jpdictionary/translation/service/impl/TranslationServiceImpl.java` (`getStatus()` phản ánh `rateLimited` theo cấu hình)
+    - `application.yml`, `application-prod.yml`, `application-dev.yml`, `application-test.yml`, `backend/.env.example`
+    - Tests: `RateLimitServiceTest.java`, `RateLimitSecurityIntegrationTest.java`, cập nhật `AuthServiceImplTest.java`, `KanjiExternalApiServiceTest.java`, `TranslationServiceImplTest.java`
+  - **Kết quả kiểm tra:** `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 228/228 tests pass.
+
+- [x] **P1.2 — Khắc phục Race Condition khi kiểm tra & đếm số lần sai OTP**
+  - **Vấn đề:** `RegistrationServiceImpl.verifyOtpAndCreateUser` đọc `PendingRegistration` và tăng `attemptCount` không có khóa ghi DB, khiến nhiều request gửi đồng thời có thể vượt quá giới hạn `maxAttempts = 5`.
+  - **File đã sửa:**
+    - `backend/src/main/java/com/jpdictionary/auth/repository/PendingRegistrationRepository.java` (thêm `findByEmailForUpdate` với `@Lock(LockModeType.PESSIMISTIC_WRITE)` trên `p.email = :email` dùng unique index `uk_pending_reg_email`)
+    - `backend/src/main/java/com/jpdictionary/auth/service/impl/RegistrationServiceImpl.java` (chuyển `requestRegistrationOtp`, `resendOtp`, `verifyOtpAndCreateUser` sang `findByEmailForUpdate`)
+    - `backend/src/test/java/com/jpdictionary/auth/service/impl/RegistrationServiceImplTest.java` & `AuthSecurityIntegrationTest.java` (thêm test xác nhận `@Lock(PESSIMISTIC_WRITE)` và kịch bản 10 luồng OTP sai đồng thời không vượt quá `maxAttempts = 5`)
+  - **Kết quả kiểm tra:** `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 230/230 tests pass.
+
+---
+
+## 3. Ưu tiên P2 — Phòng thủ chiều sâu & cấu hình an toàn (Medium)
+
+- [ ] **P2.1 — Hạn chế Swagger/OpenAPI và `/actuator/metrics` trên môi trường Production**
+  - **Vấn đề:** `/v3/api-docs/**` và `/swagger-ui/**` đang `permitAll()` và bật mặc định; `/actuator/metrics` cho phép mọi user đã đăng nhập (`ROLE_USER`) truy cập.
+  - **File liên quan:**
+    - `backend/src/main/java/com/jpdictionary/config/SecurityConfig.java`
+    - `backend/src/main/resources/application-prod.yml`
+  - **Phương pháp sửa cụ thể:**
+    1. Trong `application-prod.yml`, đặt `springdoc.api-docs.enabled: false` và `springdoc.swagger-ui.enabled: false`.
+    2. Trong `SecurityConfig`, thu hẹp `/actuator/**` (ngoài `/actuator/health`, `/actuator/info`) và `/v3/api-docs/**`, `/swagger-ui/**` về `hasRole("ADMIN")` (chỉ mở khi chạy profile `dev` nếu cần).
+
+- [ ] **P2.2 — Che thông tin lỗi nội bộ & bảo vệ API Key Google Translation khỏi log**
+  - **Vấn đề:** `GlobalExceptionHandler` trả `ex.getMessage()` cho lỗi 500 và `AuthenticationException`; `GoogleTranslationProvider` truyền API key qua query param `?key=...` và ghi `ex.getMessage()` vào log khi lỗi.
+  - **File liên quan:**
+    - `backend/src/main/java/com/jpdictionary/common/exception/GlobalExceptionHandler.java`
+    - `backend/src/main/java/com/jpdictionary/translation/provider/GoogleTranslationProvider.java`
+  - **Phương pháp sửa cụ thể:**
+    1. Thêm `@Slf4j` vào `GlobalExceptionHandler`; trong `handleGenericException`, log đầy đủ stacktrace ở server (`log.error("Unhandled exception", ex)`) và chỉ trả thông báo chung cho client (`"Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau."`). Tương tự, bỏ nối `ex.getMessage()` trong `handleAuthenticationException`.
+    2. Trong `GoogleTranslationProvider.translateViaCloudV2`, chuyển API key từ query param sang HTTP header `X-goog-api-key` và không log nguyên URL/query param nếu exception xảy ra.
+
+- [ ] **P2.3 — Externalize & siết chặt cấu hình CORS**
+  - **Vấn đề:** `CorsConfig` hardcode `http://localhost:*`, `http://127.0.0.1:*`, `allowedHeaders("*")` và `allowCredentials(true)`.
+  - **File liên quan:**
+    - `backend/src/main/java/com/jpdictionary/config/CorsConfig.java`
+    - `backend/src/main/resources/application.yml`, `application-dev.yml`, `application-prod.yml`
+  - **Phương pháp sửa cụ thể:**
+    1. Đọc `app.cors.allowed-origin-patterns` từ cấu hình (`application-dev.yml` giữ localhost cụ thể như `http://localhost:5173`, `application-prod.yml` đọc từ `${CORS_ALLOWED_ORIGINS:}`).
+    2. Giới hạn `allowedHeaders` ở các header thực sự dùng (`Authorization`, `Content-Type`, `Accept`, `Origin`, `X-Requested-With`).
+
+- [ ] **P2.4 — Loại bỏ CDN script không có SRI & bổ sung Security Headers trên Frontend/Nginx**
+  - **Vấn đề:** `frontend/index.html` tải runtime `https://cdn.tailwindcss.com` không có SRI và không có CSP; `frontend/nginx.conf` thiếu toàn bộ HTTP security headers; JWT lưu trong `localStorage`.
+  - **File liên quan:**
+    - `frontend/index.html`
+    - `frontend/package.json`, `frontend/vite.config.js`, `frontend/src/styles/index.css`
+    - `frontend/nginx.conf`
+  - **Phương pháp sửa cụ thể:**
+    1. Cài đặt Tailwind CSS vào build step của Vite (`tailwindcss` + `@tailwindcss/vite` hoặc PostCSS) và chuyển theme config từ `<script id="tailwind-config">` sang cấu hình CSS/Tailwind nội bộ, xóa thẻ `<script src="https://cdn.tailwindcss.com...">` khỏi `index.html`.
+    2. Thêm vào `frontend/nginx.conf`:
+       - `X-Content-Type-Options "nosniff" always;`
+       - `X-Frame-Options "DENY" always;`
+       - `Referrer-Policy "strict-origin-when-cross-origin" always;`
+       - `Permissions-Policy "geolocation=(), microphone=(), camera=()" always;`
+       - `Content-Security-Policy` chỉ cho phép `script-src 'self'`, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`, `font-src 'self' https://fonts.gstatic.com`, `connect-src 'self' https://raw.githubusercontent.com https://cdn.jsdelivr.net` (phục vụ KanjiVG).
+       - *(Khi triển khai HTTPS qua reverse proxy/TLS)* Bật thêm `Strict-Transport-Security`.
+
+- [ ] **P2.5 — Bổ sung giới hạn kích thước đầu vào, xác thực `itemId` & phân trang Admin**
+  - **Vấn đề:** `SubmitJlptQuizRequest.answers` chưa giới hạn số phần tử; `UpdateItemProgressRequest.itemId` thiếu `@Positive` và chưa kiểm tra tồn tại ở DB; `AdminUserController.listUsers()` trả toàn bộ bảng `users` không phân trang.
+  - **File liên quan:**
+    - `backend/src/main/java/com/jpdictionary/jlpt/dto/SubmitJlptQuizRequest.java`
+    - `backend/src/main/java/com/jpdictionary/jlpt/dto/JlptQuizAnswerItemRequest.java`
+    - `backend/src/main/java/com/jpdictionary/jlpt/dto/UpdateItemProgressRequest.java`
+    - `backend/src/main/java/com/jpdictionary/jlpt/service/impl/JlptRoadmapServiceImpl.java`
+    - `backend/src/main/java/com/jpdictionary/auth/controller/AdminUserController.java`
+    - `backend/src/main/java/com/jpdictionary/auth/service/impl/AuthServiceImpl.java`
+  - **Phương pháp sửa cụ thể:**
+    1. Thêm `@Size(max = 50)` cho `SubmitJlptQuizRequest.answers`; thêm `@Size(max = 100)` cho `questionKey` và `@Size(max = 500)` cho `selectedAnswer`.
+    2. Thêm `@Positive` cho `UpdateItemProgressRequest.itemId` và kiểm tra tồn tại thực tế theo `itemType` (`VOCAB` / `KANJI` / `GRAMMAR`) trong `JlptRoadmapServiceImpl.updateItemProgress`.
+    3. Bổ sung tham số `page`, `size` (giới hạn tối đa `50`–`100`) cho `GET /api/admin/users` (cập nhật đồng bộ `AdminUsersPage.jsx` và `authService.js`).
+
+---
+
+## 4. Ưu tiên P3 — Cải thiện vận hành & vệ sinh mã nguồn (Low)
+
+- [ ] **P3.1 — Hạn chế Account Enumeration ở luồng đăng ký / gửi lại OTP**
+  - **File liên quan:** `backend/src/main/java/com/jpdictionary/auth/service/impl/RegistrationServiceImpl.java`
+  - **Phương pháp sửa:** Đánh giá lại thông báo trả về ở `/auth/register/resend-otp` để không xác nhận rõ email đã tồn tại hay chưa nếu không cần thiết về UX.
+
+- [ ] **P3.2 — Cứng hóa Python scripts & `.gitignore` phía Frontend**
+  - **File liên quan:** `scripts/convert_jmdict.py`, `scripts/import_dictionary.py`, `scripts/import_vocab_supplement.py`, `frontend/.gitignore`
+  - **Phương pháp sửa:**
+    1. Trong `scripts/convert_jmdict.py`, ưu tiên `defusedxml.ElementTree` khi parse XML (fallback có cảnh báo nếu chưa cài).
+    2. Trong `scripts/import_dictionary.py` và `scripts/import_vocab_supplement.py`, hỗ trợ đọc `DB_PASSWORD` từ biến môi trường hoặc `getpass.getpass()` thay vì bắt buộc truyền `--password` trên dòng lệnh.
+    3. Thêm `.env` và `.env.*` (`!.env.example`) vào `frontend/.gitignore`.
+
+---
+
+## 5. Lệnh kiểm tra sau mỗi đợt sửa
+
+- **Backend:**
+  ```powershell
+  cd backend; .\mvnw.cmd checkstyle:check test
+  ```
+- **Frontend:**
+  ```powershell
+  cd frontend; npm test; npm run lint; npm run build; npm audit --audit-level=high
+  ```
+- **Kiểm tra cấu hình bảo mật nhanh:**
+  - Chạy backend với profile `prod` giả lập không có `JWT_SECRET` → phải từ chối khởi động.
+  - Thử gửi > ngưỡng rate limit tới `/api/auth/login` và `/api/translate` → phải trả `429`.
+  - Đăng xuất (`/api/auth/logout`) rồi dùng lại token cũ → phải trả `401`.
+

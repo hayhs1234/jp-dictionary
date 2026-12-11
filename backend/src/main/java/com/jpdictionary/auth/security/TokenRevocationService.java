@@ -1,30 +1,74 @@
 package com.jpdictionary.auth.security;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Expiry;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Locale;
 
 @Service
 public class TokenRevocationService {
 
-    private final Map<String, Instant> revokedTokens = new ConcurrentHashMap<>();
+    private static final String STORE_REDIS = "redis";
+    private static final String STORE_MEMORY = "memory";
+    private static final String DEFAULT_KEY_PREFIX = "auth:revoked:";
+    private static final long DEFAULT_MEMORY_MAX_ENTRIES = 50_000L;
+
+    private final boolean useRedis;
+    private final StringRedisTemplate redisTemplate;
+    private final String keyPrefix;
+    private final Cache<String, Instant> memoryCache;
+
+    @Autowired
+    public TokenRevocationService(
+            JwtProperties jwtProperties,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider
+    ) {
+        this(jwtProperties, redisTemplateProvider != null ? redisTemplateProvider.getIfAvailable() : null);
+    }
+
+    TokenRevocationService(JwtProperties jwtProperties, StringRedisTemplate redisTemplate) {
+        JwtProperties.Revocation revocation = jwtProperties != null && jwtProperties.getRevocation() != null
+                ? jwtProperties.getRevocation()
+                : new JwtProperties.Revocation();
+        String store = normalizeStore(revocation.getStore());
+        if (STORE_REDIS.equals(store) && redisTemplate == null) {
+            throw new IllegalStateException(
+                    "Redis token revocation store requires a StringRedisTemplate bean.");
+        }
+        this.useRedis = STORE_REDIS.equals(store);
+        this.redisTemplate = redisTemplate;
+        this.keyPrefix = resolveKeyPrefix(revocation.getKeyPrefix());
+        long maxEntries = revocation.getMemoryMaxEntries() > 0L
+                ? revocation.getMemoryMaxEntries()
+                : DEFAULT_MEMORY_MAX_ENTRIES;
+        this.memoryCache = this.useRedis ? null : buildMemoryCache(maxEntries);
+    }
 
     public void revoke(String token, Instant expiresAt) {
         if (token == null || token.isBlank() || expiresAt == null) {
             return;
         }
-        Instant now = Instant.now();
-        if (!expiresAt.isAfter(now)) {
+        Duration ttl = Duration.between(Instant.now(), expiresAt);
+        if (ttl.isZero() || ttl.isNegative()) {
             return;
         }
-        purgeExpiredEntries(now);
-        revokedTokens.put(hashToken(token), expiresAt);
+        String tokenHash = hashToken(token);
+        if (useRedis) {
+            redisTemplate.opsForValue().set(keyPrefix + tokenHash, "1", ttl);
+            return;
+        }
+        memoryCache.put(tokenHash, expiresAt);
     }
 
     public boolean isRevoked(String token) {
@@ -32,21 +76,76 @@ public class TokenRevocationService {
             return false;
         }
         String tokenHash = hashToken(token);
-        Instant expiresAt = revokedTokens.get(tokenHash);
+        if (useRedis) {
+            return Boolean.TRUE.equals(redisTemplate.hasKey(keyPrefix + tokenHash));
+        }
+        Instant expiresAt = memoryCache.getIfPresent(tokenHash);
         if (expiresAt == null) {
             return false;
         }
         if (!expiresAt.isAfter(Instant.now())) {
-            revokedTokens.remove(tokenHash);
+            memoryCache.invalidate(tokenHash);
             return false;
         }
         return true;
     }
 
-    private void purgeExpiredEntries(Instant now) {
-        if (revokedTokens.size() > 1000) {
-            revokedTokens.entrySet().removeIf(entry -> !entry.getValue().isAfter(now));
+    void cleanupMemoryCache() {
+        if (memoryCache != null) {
+            memoryCache.cleanUp();
         }
+    }
+
+    long estimatedMemorySize() {
+        return memoryCache != null ? memoryCache.estimatedSize() : 0L;
+    }
+
+    private String normalizeStore(String rawStore) {
+        String normalized = rawStore == null ? "" : rawStore.trim().toLowerCase(Locale.ROOT);
+        if (STORE_REDIS.equals(normalized) || STORE_MEMORY.equals(normalized)) {
+            return normalized;
+        }
+        throw new IllegalStateException(
+                "Unsupported app.jwt.revocation.store '" + rawStore + "'. Expected 'redis' or 'memory'.");
+    }
+
+    private String resolveKeyPrefix(String rawPrefix) {
+        if (rawPrefix == null || rawPrefix.isBlank()) {
+            return DEFAULT_KEY_PREFIX;
+        }
+        return rawPrefix.trim();
+    }
+
+    private Cache<String, Instant> buildMemoryCache(long maxEntries) {
+        return Caffeine.newBuilder()
+                .maximumSize(maxEntries)
+                .expireAfter(new Expiry<String, Instant>() {
+                    @Override
+                    public long expireAfterCreate(String key, Instant expiresAt, long currentTime) {
+                        return Math.max(0L, Duration.between(Instant.now(), expiresAt).toNanos());
+                    }
+
+                    @Override
+                    public long expireAfterUpdate(
+                            String key,
+                            Instant expiresAt,
+                            long currentTime,
+                            long currentDuration
+                    ) {
+                        return Math.max(0L, Duration.between(Instant.now(), expiresAt).toNanos());
+                    }
+
+                    @Override
+                    public long expireAfterRead(
+                            String key,
+                            Instant expiresAt,
+                            long currentTime,
+                            long currentDuration
+                    ) {
+                        return currentDuration;
+                    }
+                })
+                .build();
     }
 
     private String hashToken(String token) {
@@ -59,4 +158,3 @@ public class TokenRevocationService {
         }
     }
 }
-

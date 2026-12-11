@@ -2,6 +2,7 @@ package com.jpdictionary.translation.service.impl;
 
 import com.jpdictionary.common.exception.BadRequestException;
 import com.jpdictionary.config.CacheConfig;
+import com.jpdictionary.config.RateLimitProperties;
 import com.jpdictionary.dictionary.repository.DictionaryEntryRepository;
 import com.jpdictionary.dictionary.repository.DictionaryFormRepository;
 import com.jpdictionary.dictionary.repository.DictionaryFormRepository.TermEntryProjection;
@@ -139,6 +140,17 @@ class TranslationServiceImplTest {
                 .build();
 
         assertThrows(BadRequestException.class, () -> service.translate(request));
+    }
+
+    @Test
+    void shouldReflectRateLimitStatusFromProperties() {
+        when(translationProvider.getName()).thenReturn("google-free");
+        assertEquals(false, service.getStatus().get("rateLimited"));
+
+        RateLimitProperties rlProps = new RateLimitProperties();
+        rlProps.setEnabled(true);
+        service.setRateLimitProperties(rlProps);
+        assertEquals(true, service.getStatus().get("rateLimited"));
     }
 }
 

@@ -1,12 +1,13 @@
 spring:
   application:
     name: jp-dictionary-backend
-  profiles:
-    active: dev
   cache:
     type: ${CACHE_TYPE:caffeine}
   data:
     redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
       repositories:
         enabled: false
   mail:
@@ -57,9 +58,11 @@ springdoc:
 # Application-specific custom properties (JWT, Search Engine, etc.)
 app:
   jwt:
-    secret: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
+    secret: ${JWT_SECRET:}
     expiration-ms: 86400000 # 24 hours
     refresh-expiration-ms: 604800000 # 7 days
+    revocation:
+      store: ${TOKEN_REVOCATION_STORE:redis}
   search:
     engine: ${SEARCH_ENGINE:mysql} # 'mysql' | 'meilisearch'
     meilisearch:
@@ -89,3 +92,7 @@ app:
       free-base-url: ${TRANSLATION_GOOGLE_FREE_URL:https://translate.googleapis.com}
       cloud-base-url: ${TRANSLATION_GOOGLE_CLOUD_URL:https://translation.googleapis.com}
       api-key: ${TRANSLATION_GOOGLE_API_KEY:}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    store: ${RATE_LIMIT_STORE:redis}
+    trust-forwarded-headers: ${RATE_LIMIT_TRUST_FORWARDED_HEADERS:false}

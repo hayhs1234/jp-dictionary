@@ -33,4 +33,5 @@ Thư mục này dùng để lưu các file `.md` ghi lại trạng thái của t
 * [dictionary-search.md](./dictionary-search.md) — Tra cứu từ vựng (đánh giá hiện trạng & danh sách nâng cấp P0–P2).
 * [jlpt-roadmap.md](./jlpt-roadmap.md) — Lộ trình JLPT (đã hoàn thành cả 5 mốc N5–N1).
 * [srs-review.md](./srs-review.md) — Hệ thống ôn tập Flashcard SRS (SM-2 + giao diện lật thẻ kiểu Quizlet).
+* [security-hardening.md](./security-hardening.md) — Kế hoạch vá lỗi & tăng cường bảo mật (ưu tiên P0–P3).
 

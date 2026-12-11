@@ -2,6 +2,9 @@ package com.jpdictionary.dictionary.service.external;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.jpdictionary.common.exception.RateLimitExceededException;
+import com.jpdictionary.config.RateLimitProperties;
+import com.jpdictionary.config.RateLimitService;
 import com.jpdictionary.dictionary.entity.KanjiEntry;
 import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +36,8 @@ public class KanjiExternalApiService {
     private final Cache<String, Boolean> negativeCache;
     private final ConcurrentHashMap<String, CompletableFuture<Optional<KanjiEntry>>> inFlightLookups =
             new ConcurrentHashMap<>();
+    private RateLimitService rateLimitService;
+    private RateLimitProperties rateLimitProperties;
 
     public KanjiExternalApiService(KanjiEntryRepository kanjiEntryRepository, String baseUrl) {
         this(
@@ -67,6 +72,16 @@ public class KanjiExternalApiService {
                 .expireAfterWrite(Duration.ofMinutes(Math.max(1, negativeCacheMinutes)))
                 .maximumSize(5_000)
                 .build();
+    }
+
+    @Autowired(required = false)
+    public void setRateLimitService(RateLimitService rateLimitService) {
+        this.rateLimitService = rateLimitService;
+    }
+
+    @Autowired(required = false)
+    public void setRateLimitProperties(RateLimitProperties rateLimitProperties) {
+        this.rateLimitProperties = rateLimitProperties;
     }
 
     /**
@@ -106,6 +121,9 @@ public class KanjiExternalApiService {
             Optional<KanjiEntry> result = fetchAndPersist(ch);
             newLookup.complete(result);
             return result;
+        } catch (RateLimitExceededException ex) {
+            newLookup.complete(Optional.empty());
+            throw ex;
         } catch (RuntimeException ex) {
             newLookup.complete(Optional.empty());
             log.warn("Unexpected error resolving external kanji '{}': {}", ch, ex.getMessage());
@@ -124,6 +142,7 @@ public class KanjiExternalApiService {
     }
 
     private Optional<KanjiEntry> fetchExternalKanji(String ch) {
+        enforceExternalLookupRateLimit();
         try {
             ExternalKanjiApiResponse res = restClient.get()
                     .uri("/{char}", ch)
@@ -140,6 +159,8 @@ public class KanjiExternalApiService {
             log.info("Hybrid Model: Successfully fetched & cached external kanji '{}' into database", ch);
             return Optional.ofNullable(saved);
 
+        } catch (RateLimitExceededException e) {
+            throw e;
         } catch (HttpClientErrorException.NotFound e) {
             negativeCache.put(ch, Boolean.TRUE);
             log.debug("External kanji API returned 404 for character '{}'", ch);
@@ -148,6 +169,19 @@ public class KanjiExternalApiService {
             negativeCache.put(ch, Boolean.TRUE);
             log.warn("Failed to fetch external kanji for '{}': {}", ch, e.getMessage());
             return Optional.empty();
+        }
+    }
+
+    private void enforceExternalLookupRateLimit() {
+        if (rateLimitService == null || rateLimitProperties == null) {
+            return;
+        }
+        RateLimitService.RateLimitDecision decision = rateLimitService.consume(
+                "kanji_external", "global", rateLimitProperties.getKanjiExternal());
+        if (!decision.allowed()) {
+            throw new RateLimitExceededException(
+                    "Hệ thống tra cứu chữ Hán mở rộng đang quá tải. Vui lòng thử lại sau "
+                            + decision.retryAfterSeconds() + " giây.");
         }
     }
 

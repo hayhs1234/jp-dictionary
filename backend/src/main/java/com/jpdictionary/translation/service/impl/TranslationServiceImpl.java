@@ -2,6 +2,7 @@ package com.jpdictionary.translation.service.impl;
 
 import com.jpdictionary.common.exception.BadRequestException;
 import com.jpdictionary.config.CacheConfig;
+import com.jpdictionary.config.RateLimitProperties;
 import com.jpdictionary.translation.config.TranslationProperties;
 import com.jpdictionary.translation.dto.ParticleNoteDto;
 import com.jpdictionary.translation.dto.TranslateRequestDto;
@@ -15,6 +16,7 @@ import com.jpdictionary.translation.provider.TranslationProvider.AlignedPair;
 import com.jpdictionary.translation.provider.TranslationProvider.ProviderTranslationResult;
 import com.jpdictionary.translation.service.TranslationService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
@@ -39,6 +41,12 @@ public class TranslationServiceImpl implements TranslationService {
     private final TokenDictionaryLinker tokenDictionaryLinker;
     private final TranslationProperties properties;
     private final CacheManager cacheManager;
+    private RateLimitProperties rateLimitProperties;
+
+    @Autowired(required = false)
+    public void setRateLimitProperties(RateLimitProperties rateLimitProperties) {
+        this.rateLimitProperties = rateLimitProperties;
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -67,12 +75,13 @@ public class TranslationServiceImpl implements TranslationService {
 
     @Override
     public Map<String, Object> getStatus() {
+        boolean rateLimited = rateLimitProperties != null && rateLimitProperties.isEnabled();
         return Map.of(
                 "provider", translationProvider.getName(),
                 "maxTextLength", properties.getMaxTextLength(),
                 "supportedLanguages", List.of("ja", "vi"),
                 "supportedTones", List.of("default"),
-                "rateLimited", false
+                "rateLimited", rateLimited
         );
     }
 

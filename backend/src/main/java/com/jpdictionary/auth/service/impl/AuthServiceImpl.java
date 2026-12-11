@@ -11,17 +11,22 @@ import com.jpdictionary.auth.security.JwtService;
 import com.jpdictionary.auth.security.TokenRevocationService;
 import com.jpdictionary.auth.security.UserPrincipal;
 import com.jpdictionary.auth.service.AuthService;
+import com.jpdictionary.common.exception.RateLimitExceededException;
 import com.jpdictionary.common.exception.ResourceNotFoundException;
+import com.jpdictionary.config.RateLimitProperties;
+import com.jpdictionary.config.RateLimitService;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -32,14 +37,31 @@ public class AuthServiceImpl implements AuthService {
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
     private final TokenRevocationService tokenRevocationService;
+    private final RateLimitService rateLimitService;
+    private final RateLimitProperties rateLimitProperties;
 
     @Override
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
         String cleanIdentifier = request.getIdentifier().trim();
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(cleanIdentifier, request.getPassword())
-        );
+        String accountKey = cleanIdentifier.toLowerCase(Locale.ROOT);
+        RateLimitService.RateLimitDecision decision = rateLimitService.check(
+                "login_fail", accountKey, rateLimitProperties.getLoginAccountFail());
+        if (!decision.allowed()) {
+            throw new RateLimitExceededException(
+                    "Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau "
+                            + decision.retryAfterSeconds() + " giây.");
+        }
+
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(cleanIdentifier, request.getPassword())
+            );
+        } catch (AuthenticationException ex) {
+            rateLimitService.consume("login_fail", accountKey, rateLimitProperties.getLoginAccountFail());
+            throw ex;
+        }
+        rateLimitService.reset("login_fail", accountKey);
 
         User user = findUserByIdentifier(cleanIdentifier);
         String accessToken = jwtService.generateAccessToken(UserPrincipal.from(user));

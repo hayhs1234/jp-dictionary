@@ -3,7 +3,6 @@ package com.jpdictionary.auth.security;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
-import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
@@ -15,12 +14,18 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 public class JwtService {
 
     private static final String BEARER_PREFIX = "Bearer ";
+    private static final int MIN_SECRET_BYTES = 32;
 
     private final JwtProperties jwtProperties;
+    private final SecretKey signingKey;
+
+    public JwtService(JwtProperties jwtProperties) {
+        this.jwtProperties = jwtProperties;
+        this.signingKey = buildSigningKey(jwtProperties);
+    }
 
     public String generateAccessToken(UserPrincipal principal) {
         Instant now = Instant.now();
@@ -33,7 +38,7 @@ public class JwtService {
                 .claim("role", principal.getRole().name())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
-                .signWith(getSigningKey())
+                .signWith(signingKey)
                 .compact();
     }
 
@@ -69,14 +74,24 @@ public class JwtService {
 
     private Claims parseClaims(String token) {
         return Jwts.parser()
-                .verifyWith(getSigningKey())
+                .verifyWith(signingKey)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
     }
 
-    private SecretKey getSigningKey() {
-        byte[] keyBytes = jwtProperties.getSecret().trim().getBytes(StandardCharsets.UTF_8);
+    private SecretKey buildSigningKey(JwtProperties properties) {
+        String rawSecret = properties != null ? properties.getSecret() : null;
+        if (rawSecret == null || rawSecret.trim().isEmpty()) {
+            throw new IllegalStateException(
+                    "JWT secret is missing. Configure JWT_SECRET (app.jwt.secret) with at least 32 bytes.");
+        }
+        byte[] keyBytes = rawSecret.trim().getBytes(StandardCharsets.UTF_8);
+        if (keyBytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "JWT secret is too weak (" + keyBytes.length + " bytes). "
+                            + "Configure JWT_SECRET with at least " + MIN_SECRET_BYTES + " bytes.");
+        }
         return Keys.hmacShaKeyFor(keyBytes);
     }
 }

@@ -5,17 +5,21 @@ import io.jsonwebtoken.JwtException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Configuration;
 
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JwtServiceTest {
 
-    private static final String SECRET = "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970";
+    private static final String SECRET = "test-only-jwt-secret-key-minimum-32-bytes-0123456789";
 
     private JwtService jwtService;
     private UserPrincipal principal;
@@ -75,6 +79,58 @@ class JwtServiceTest {
         assertEquals(Optional.of("abc.def.ghi"), jwtService.extractBearerToken("Bearer abc.def.ghi"));
         assertEquals(Optional.empty(), jwtService.extractBearerToken("Basic abc"));
         assertEquals(Optional.empty(), jwtService.extractBearerToken(null));
+    }
+
+    @Test
+    @DisplayName("Should reject missing, blank, or weak (< 32 bytes) JWT secrets at initialization")
+    void testRejectMissingOrWeakSecrets() {
+        JwtProperties nullSecretProps = new JwtProperties();
+        assertThrows(IllegalStateException.class, () -> new JwtService(nullSecretProps));
+
+        JwtProperties blankSecretProps = new JwtProperties();
+        blankSecretProps.setSecret("   ");
+        assertThrows(IllegalStateException.class, () -> new JwtService(blankSecretProps));
+
+        JwtProperties shortSecretProps = new JwtProperties();
+        shortSecretProps.setSecret("too-short-secret-key-31-bytes!!");
+        assertThrows(IllegalStateException.class, () -> new JwtService(shortSecretProps));
+    }
+
+    @Test
+    @DisplayName("Should trim surrounding whitespace and accept valid >= 32-byte JWT secret")
+    void testTrimAndAcceptValidSecret() {
+        JwtProperties props = new JwtProperties();
+        props.setSecret("  " + SECRET + "  ");
+        props.setExpirationMs(3600000L);
+
+        JwtService service = new JwtService(props);
+        String token = service.generateAccessToken(principal);
+
+        assertTrue(service.isTokenValid(token, principal));
+        assertTrue(jwtService.isTokenValid(token, principal));
+    }
+
+    @Test
+    @DisplayName("Should fail Spring context startup when app.jwt.secret is missing or blank")
+    void testSpringContextFailsFastWithoutSecret() {
+        ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+                .withUserConfiguration(JwtTestConfig.class, JwtService.class);
+
+        contextRunner.run(context -> assertNotNull(context.getStartupFailure()));
+
+        contextRunner.withPropertyValues("app.jwt.secret=   ")
+                .run(context -> assertNotNull(context.getStartupFailure()));
+
+        contextRunner.withPropertyValues("app.jwt.secret=" + SECRET)
+                .run(context -> {
+                    assertEquals(null, context.getStartupFailure());
+                    assertNotNull(context.getBean(JwtService.class));
+                });
+    }
+
+    @Configuration
+    @EnableConfigurationProperties(JwtProperties.class)
+    static class JwtTestConfig {
     }
 }
 

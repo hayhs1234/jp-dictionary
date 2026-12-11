@@ -18,6 +18,7 @@ import com.jpdictionary.auth.service.OtpEmailService;
 import com.jpdictionary.common.exception.DuplicateResourceException;
 import com.jpdictionary.common.exception.InvalidOtpException;
 import com.jpdictionary.common.exception.RateLimitExceededException;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,11 +26,21 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.lang.reflect.Method;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -98,7 +109,7 @@ class RegistrationServiceImplTest {
         );
         when(userRepository.existsByEmailIgnoreCase("sakura@gmail.com")).thenReturn(false);
         when(userRepository.existsByUsernameIgnoreCase("sakura_dev")).thenReturn(false);
-        when(pendingRegistrationRepository.findByEmailIgnoreCase("sakura@gmail.com"))
+        when(pendingRegistrationRepository.findByEmailForUpdate("sakura@gmail.com"))
                 .thenReturn(Optional.empty());
         when(pendingRegistrationRepository.save(any(PendingRegistration.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
@@ -162,7 +173,7 @@ class RegistrationServiceImplTest {
                 .lastSentAt(LocalDateTime.now().minusSeconds(20))
                 .resendCount(0)
                 .build();
-        when(pendingRegistrationRepository.findByEmailIgnoreCase("sakura@gmail.com"))
+        when(pendingRegistrationRepository.findByEmailForUpdate("sakura@gmail.com"))
                 .thenReturn(Optional.of(recent));
 
         assertThrows(RateLimitExceededException.class,
@@ -200,7 +211,7 @@ class RegistrationServiceImplTest {
                 .attemptCount(0)
                 .build();
 
-        when(pendingRegistrationRepository.findByEmailIgnoreCase("sakura@gmail.com"))
+        when(pendingRegistrationRepository.findByEmailForUpdate("sakura@gmail.com"))
                 .thenReturn(Optional.of(pending));
         when(userRepository.existsByEmailIgnoreCase("sakura@gmail.com")).thenReturn(false);
         when(userRepository.existsByUsernameIgnoreCase("sakura_dev")).thenReturn(false);
@@ -245,7 +256,7 @@ class RegistrationServiceImplTest {
                 .attemptCount(4)
                 .build();
 
-        when(pendingRegistrationRepository.findByEmailIgnoreCase("sakura@gmail.com"))
+        when(pendingRegistrationRepository.findByEmailForUpdate("sakura@gmail.com"))
                 .thenReturn(Optional.of(pending));
         when(pendingRegistrationRepository.save(any(PendingRegistration.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
@@ -266,5 +277,76 @@ class RegistrationServiceImplTest {
                 () -> registrationService.verifyOtpAndCreateUser(
                         new VerifyOtpRequest("sakura@gmail.com", "123456")));
         assertTrue(expiredEx.getMessage().contains("hết hạn"));
+    }
+
+    @Test
+    @DisplayName("PendingRegistrationRepository.findByEmailForUpdate must declare PESSIMISTIC_WRITE lock")
+    void testRepositoryDeclaresPessimisticWriteLock() throws NoSuchMethodException {
+        Method method = PendingRegistrationRepository.class.getMethod("findByEmailForUpdate", String.class);
+        Lock lockAnnotation = method.getAnnotation(Lock.class);
+        assertNotNull(lockAnnotation, "@Lock must be present on findByEmailForUpdate");
+        assertEquals(LockModeType.PESSIMISTIC_WRITE, lockAnnotation.value());
+    }
+
+    @Test
+    @DisplayName("Should serialize concurrent OTP attempts under row lock without exceeding maxAttempts")
+    void testConcurrentOtpAttemptsRespectMaxAttemptsUnderLock() throws Exception {
+        PendingRegistration pending = PendingRegistration.builder()
+                .id(1L)
+                .email("sakura@gmail.com")
+                .username("sakura_dev")
+                .passwordHash("hash")
+                .displayName("Sakura")
+                .jlptTarget("N5")
+                .otpHash(passwordEncoder.encode("123456"))
+                .expiresAt(LocalDateTime.now().plusMinutes(5))
+                .lastSentAt(LocalDateTime.now())
+                .attemptCount(0)
+                .build();
+
+        ReentrantLock rowLock = new ReentrantLock();
+        when(pendingRegistrationRepository.findByEmailForUpdate("sakura@gmail.com"))
+                .thenAnswer(inv -> {
+                    rowLock.lock();
+                    return Optional.of(pending);
+                });
+        when(pendingRegistrationRepository.save(any(PendingRegistration.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        int threadCount = 10;
+        ExecutorService pool = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch ready = new CountDownLatch(threadCount);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<String>> futures = new ArrayList<>();
+        try {
+            for (int i = 0; i < threadCount; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await(2, TimeUnit.SECONDS);
+                    try {
+                        registrationService.verifyOtpAndCreateUser(
+                                new VerifyOtpRequest("sakura@gmail.com", "000000"));
+                        return "unexpected-success";
+                    } catch (InvalidOtpException ex) {
+                        return ex.getMessage();
+                    } finally {
+                        if (rowLock.isHeldByCurrentThread()) {
+                            rowLock.unlock();
+                        }
+                    }
+                }));
+            }
+            assertTrue(ready.await(2, TimeUnit.SECONDS));
+            start.countDown();
+            for (Future<String> future : futures) {
+                assertNotNull(future.get(10, TimeUnit.SECONDS));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertEquals(5, pending.getAttemptCount());
+        verify(pendingRegistrationRepository, org.mockito.Mockito.times(5)).save(pending);
+        verify(pendingRegistrationRepository, never()).findByEmailIgnoreCase(any());
     }
 }

@@ -57,7 +57,7 @@ public class RegistrationServiceImpl implements RegistrationService {
         pendingRegistrationRepository.deleteByExpiresAtBefore(now);
         ensureUserNotExists(email, username);
 
-        PendingRegistration pending = pendingRegistrationRepository.findByEmailIgnoreCase(email)
+        PendingRegistration pending = pendingRegistrationRepository.findByEmailForUpdate(email)
                 .orElseGet(PendingRegistration::new);
 
         int nextResendCount = resolveNextResendCount(pending, now);
@@ -83,7 +83,7 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Transactional
     public OtpDispatchResponse resendOtp(ResendOtpRequest request) {
         String email = normalizeEmail(request.getEmail());
-        PendingRegistration pending = pendingRegistrationRepository.findByEmailIgnoreCase(email)
+        PendingRegistration pending = pendingRegistrationRepository.findByEmailForUpdate(email)
                 .orElseThrow(() -> new InvalidOtpException(
                         "Không tìm thấy yêu cầu đăng ký cho email này. Vui lòng đăng ký lại."));
 
@@ -111,7 +111,7 @@ public class RegistrationServiceImpl implements RegistrationService {
     public AuthResponse verifyOtpAndCreateUser(VerifyOtpRequest request) {
         String email = normalizeEmail(request.getEmail());
         String otp = request.getOtp().trim();
-        PendingRegistration pending = pendingRegistrationRepository.findByEmailIgnoreCase(email)
+        PendingRegistration pending = pendingRegistrationRepository.findByEmailForUpdate(email)
                 .orElseThrow(() -> new InvalidOtpException(
                         "Không tìm thấy phiên xác thực cho email này. Vui lòng đăng ký lại."));
 

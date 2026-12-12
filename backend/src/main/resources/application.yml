@@ -42,21 +42,26 @@ management:
   endpoint:
     health:
       show-details: when_authorized
+      roles: ADMIN
   health:
     redis:
       enabled: ${REDIS_HEALTH_ENABLED:false}
 
-# SpringDoc OpenAPI configuration
+# SpringDoc OpenAPI configuration (disabled by default; enabled in dev profile)
 springdoc:
   api-docs:
+    enabled: ${SPRINGDOC_API_DOCS_ENABLED:false}
     path: /v3/api-docs
   swagger-ui:
+    enabled: ${SPRINGDOC_SWAGGER_UI_ENABLED:false}
     path: /swagger-ui.html
     tags-sorter: alpha
     operations-sorter: alpha
 
 # Application-specific custom properties (JWT, Search Engine, etc.)
 app:
+  security:
+    public-swagger: ${PUBLIC_SWAGGER:false}
   jwt:
     secret: ${JWT_SECRET:}
     expiration-ms: 86400000 # 24 hours

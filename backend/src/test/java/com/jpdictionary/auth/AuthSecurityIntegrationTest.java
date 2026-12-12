@@ -233,6 +233,34 @@ class AuthSecurityIntegrationTest {
         }
 
         @Test
+        @DisplayName("Restricts /actuator/metrics and Swagger/OpenAPI endpoints to ADMIN outside dev")
+        void testActuatorAndSwaggerAccessControl() throws Exception {
+                String userToken = loginAndExtractToken("komorebi_user", "User@123");
+                String adminToken = loginAndExtractToken("admin@komorebi.jp", "Admin@123");
+
+                mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
+                mockMvc.perform(get("/actuator/info")).andExpect(status().isOk());
+
+                mockMvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized());
+                mockMvc.perform(get("/v3/api-docs")).andExpect(status().isUnauthorized());
+                mockMvc.perform(get("/swagger-ui/index.html")).andExpect(status().isUnauthorized());
+
+                mockMvc.perform(get("/actuator/metrics")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                                .andExpect(status().isForbidden());
+                mockMvc.perform(get("/v3/api-docs")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                                .andExpect(status().isForbidden());
+                mockMvc.perform(get("/swagger-ui/index.html")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
+                                .andExpect(status().isForbidden());
+
+                mockMvc.perform(get("/actuator/metrics")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                                .andExpect(status().isOk());
+        }
+
+        @Test
         @DisplayName("Users can register with email OTP verification and receive working USER JWT")
         void testRegistrationAndOtpVerificationFlow() throws Exception {
                 AtomicReference<PendingRegistration> storedPending = new AtomicReference<>();

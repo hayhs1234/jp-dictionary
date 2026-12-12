@@ -32,7 +32,15 @@ logging:
     org.hibernate.SQL: DEBUG
     org.hibernate.type.descriptor.sql: TRACE
 
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${SPRINGDOC_SWAGGER_UI_ENABLED:true}
+
 app:
+  security:
+    public-swagger: ${PUBLIC_SWAGGER:true}
   jwt:
     revocation:
       store: ${TOKEN_REVOCATION_STORE:memory}

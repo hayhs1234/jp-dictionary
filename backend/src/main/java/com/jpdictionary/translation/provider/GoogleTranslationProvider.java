@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Component
 @Slf4j
@@ -27,6 +28,7 @@ public class GoogleTranslationProvider implements TranslationProvider {
     private static final Set<Character> SENTENCE_TERMINATORS = Set.of('。', '！', '？', '.', '!', '?');
     private static final String BROWSER_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
+    private static final Pattern QUERY_KEY_PATTERN = Pattern.compile("([?&]key=)[^&\\s]+");
 
     private final TranslationProperties properties;
     private final SentenceSplitter sentenceSplitter;
@@ -242,11 +244,10 @@ public class GoogleTranslationProvider implements TranslationProvider {
                     "format", "text"
             );
 
+            String apiKey = properties.getGoogle().getApiKey().trim();
             String rawResponse = cloudRestClient.post()
-                    .uri(uriBuilder -> uriBuilder
-                            .path("/language/translate/v2")
-                            .queryParam("key", properties.getGoogle().getApiKey())
-                            .build())
+                    .uri("/language/translate/v2")
+                    .header("X-goog-api-key", apiKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(body)
                     .retrieve()
@@ -256,10 +257,22 @@ public class GoogleTranslationProvider implements TranslationProvider {
         } catch (TranslationProviderException ex) {
             throw ex;
         } catch (Exception ex) {
-            log.warn("Google Cloud Translation API request failed: {}", ex.getMessage());
+            log.warn("Google Cloud Translation API request failed: {}", sanitizeErrorMessage(ex.getMessage()));
             throw new TranslationProviderException(
                     "Không thể kết nối Google Cloud Translation API. Vui lòng thử lại sau.", ex);
         }
+    }
+
+    private String sanitizeErrorMessage(String message) {
+        if (message == null || message.isBlank()) {
+            return "";
+        }
+        String sanitized = QUERY_KEY_PATTERN.matcher(message).replaceAll("$1[REDACTED]");
+        String apiKey = properties.getGoogle().getApiKey();
+        if (apiKey != null && !apiKey.isBlank()) {
+            sanitized = sanitized.replace(apiKey.trim(), "[REDACTED]");
+        }
+        return sanitized;
     }
 
     ProviderTranslationResult parseCloudV2Response(String rawResponse, List<String> sourceSentences) {

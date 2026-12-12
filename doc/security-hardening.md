@@ -1,7 +1,7 @@
 # Tăng cường bảo mật hệ thống (`security-hardening`)
 
-**Trạng thái:** Đang triển khai (đã hoàn thành toàn bộ nhóm `P0` và `P1`)  
-**Cập nhật lần cuối:** 2026-12-11
+**Trạng thái:** Đang triển khai (đã xong `P0`, `P1`, `P2.1` và `P2.2`)  
+**Cập nhật lần cuối:** 2026-12-12
 
 > **Mục tiêu:** Theo dõi tiến trình khắc phục các lỗ hổng và điểm yếu bảo mật được phát hiện ở Backend (Spring Boot), Frontend (React/Vite), Nginx/Docker và scripts theo thứ tự ưu tiên từ `P0` (khẩn cấp) đến `P3` (vệ sinh vận hành).
 
@@ -13,7 +13,7 @@
 | --- | :---: | :---: |
 | **P0 — Khẩn cấp (Critical / Blocking Prod)** | 3 | 3 |
 | **P1 — Ưu tiên cao (High)** | 2 | 2 |
-| **P2 — Trung bình (Medium)** | 5 | 0 |
+| **P2 — Trung bình (Medium)** | 5 | 2 |
 | **P3 — Thấp / Vận hành (Low)** | 2 | 0 |
 
 ---
@@ -85,23 +85,23 @@
 
 ## 3. Ưu tiên P2 — Phòng thủ chiều sâu & cấu hình an toàn (Medium)
 
-- [ ] **P2.1 — Hạn chế Swagger/OpenAPI và `/actuator/metrics` trên môi trường Production**
+- [x] **P2.1 — Hạn chế Swagger/OpenAPI và `/actuator/metrics` trên môi trường Production**
   - **Vấn đề:** `/v3/api-docs/**` và `/swagger-ui/**` đang `permitAll()` và bật mặc định; `/actuator/metrics` cho phép mọi user đã đăng nhập (`ROLE_USER`) truy cập.
-  - **File liên quan:**
-    - `backend/src/main/java/com/jpdictionary/config/SecurityConfig.java`
-    - `backend/src/main/resources/application-prod.yml`
-  - **Phương pháp sửa cụ thể:**
-    1. Trong `application-prod.yml`, đặt `springdoc.api-docs.enabled: false` và `springdoc.swagger-ui.enabled: false`.
-    2. Trong `SecurityConfig`, thu hẹp `/actuator/**` (ngoài `/actuator/health`, `/actuator/info`) và `/v3/api-docs/**`, `/swagger-ui/**` về `hasRole("ADMIN")` (chỉ mở khi chạy profile `dev` nếu cần).
+  - **File đã sửa:**
+    - `backend/src/main/java/com/jpdictionary/config/SecurityConfig.java` (khóa `/actuator/**` ngoài `health`/`info` về `hasRole("ADMIN")`; khóa `/v3/api-docs/**`, `/swagger-ui/**`, `/swagger-ui.html` về `hasRole("ADMIN")` trừ khi `app.security.public-swagger=true`)
+    - `backend/src/main/resources/application.yml` (tắt `springdoc.*` và `public-swagger` mặc định; thêm `management.endpoint.health.roles: ADMIN`)
+    - `backend/src/main/resources/application-prod.yml` (tắt cứng `springdoc.*`, `public-swagger: false`, thu hẹp `management.endpoints.web.exposure.include: health,info`, `health.roles: ADMIN`)
+    - `backend/src/main/resources/application-dev.yml` (bật `springdoc.*` và `public-swagger` cho dev local)
+    - `backend/src/test/java/com/jpdictionary/auth/AuthSecurityIntegrationTest.java` & `ProfileSecurityConfigTest.java` (kiểm tra `401`/`403`/`200` cho Actuator & Swagger và xác minh cấu hình YAML)
+  - **Kết quả kiểm tra:** `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 231/231 tests pass.
 
-- [ ] **P2.2 — Che thông tin lỗi nội bộ & bảo vệ API Key Google Translation khỏi log**
+- [x] **P2.2 — Che thông tin lỗi nội bộ & bảo vệ API Key Google Translation khỏi log**
   - **Vấn đề:** `GlobalExceptionHandler` trả `ex.getMessage()` cho lỗi 500 và `AuthenticationException`; `GoogleTranslationProvider` truyền API key qua query param `?key=...` và ghi `ex.getMessage()` vào log khi lỗi.
-  - **File liên quan:**
-    - `backend/src/main/java/com/jpdictionary/common/exception/GlobalExceptionHandler.java`
-    - `backend/src/main/java/com/jpdictionary/translation/provider/GoogleTranslationProvider.java`
-  - **Phương pháp sửa cụ thể:**
-    1. Thêm `@Slf4j` vào `GlobalExceptionHandler`; trong `handleGenericException`, log đầy đủ stacktrace ở server (`log.error("Unhandled exception", ex)`) và chỉ trả thông báo chung cho client (`"Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau."`). Tương tự, bỏ nối `ex.getMessage()` trong `handleAuthenticationException`.
-    2. Trong `GoogleTranslationProvider.translateViaCloudV2`, chuyển API key từ query param sang HTTP header `X-goog-api-key` và không log nguyên URL/query param nếu exception xảy ra.
+  - **File đã sửa:**
+    - `backend/src/main/java/com/jpdictionary/common/exception/GlobalExceptionHandler.java` (thêm `@Slf4j`; log chi tiết ở server và trả thông báo chung cho `AuthenticationException` / `Exception`)
+    - `backend/src/main/java/com/jpdictionary/translation/provider/GoogleTranslationProvider.java` (chuyển Cloud Translation v2 API key sang HTTP header `X-goog-api-key` và che API key / `?key=...` trong log qua `sanitizeErrorMessage`)
+    - `backend/src/test/java/com/jpdictionary/common/exception/GlobalExceptionHandlerTest.java` & `GoogleTranslationProviderTest.java` (kiểm tra che lỗi nội bộ 401/500, gửi header `X-goog-api-key`, và kiểm chứng API key bị redact trong log)
+  - **Kết quả kiểm tra:** `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 235/235 tests pass.
 
 - [ ] **P2.3 — Externalize & siết chặt cấu hình CORS**
   - **Vấn đề:** `CorsConfig` hardcode `http://localhost:*`, `http://127.0.0.1:*`, `allowedHeaders("*")` và `allowCredentials(true)`.

@@ -28,11 +28,14 @@ class ProfileSecurityConfigTest {
     private final YamlPropertySourceLoader yamlLoader = new YamlPropertySourceLoader();
 
     @Test
-    @DisplayName("Base application.yml must not activate dev profile by default")
+    @DisplayName("Base application.yml must not activate dev profile or expose Swagger publicly")
     void testBaseApplicationDoesNotActivateDevProfile() throws IOException {
         List<PropertySource<?>> sources = yamlLoader.load("application", new ClassPathResource("application.yml"));
         Object activeProfile = findProperty(sources, "spring.profiles.active");
         assertNull(activeProfile, "spring.profiles.active should not be hardcoded in application.yml");
+        assertEquals("${PUBLIC_SWAGGER:false}", findProperty(sources, "app.security.public-swagger"));
+        assertEquals("${SPRINGDOC_API_DOCS_ENABLED:false}", findProperty(sources, "springdoc.api-docs.enabled"));
+        assertEquals("${SPRINGDOC_SWAGGER_UI_ENABLED:false}", findProperty(sources, "springdoc.swagger-ui.enabled"));
     }
 
     @Test
@@ -45,6 +48,10 @@ class ProfileSecurityConfigTest {
         assertEquals(Boolean.FALSE, findProperty(sources, "spring.jpa.show-sql"));
         assertEquals(Boolean.FALSE, findProperty(sources, "spring.flyway.baseline-on-migrate"));
         assertEquals("validate", findProperty(sources, "spring.jpa.hibernate.ddl-auto"));
+        assertEquals(Boolean.FALSE, findProperty(sources, "springdoc.api-docs.enabled"));
+        assertEquals(Boolean.FALSE, findProperty(sources, "springdoc.swagger-ui.enabled"));
+        assertEquals(Boolean.FALSE, findProperty(sources, "app.security.public-swagger"));
+        assertEquals("health,info", findProperty(sources, "management.endpoints.web.exposure.include"));
 
         String rawProd = new String(prodResource.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertTrue(rawProd.contains("sslMode=REQUIRED"));

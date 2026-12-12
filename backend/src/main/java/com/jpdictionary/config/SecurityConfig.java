@@ -4,6 +4,7 @@ import com.jpdictionary.auth.security.JwtAuthenticationFilter;
 import com.jpdictionary.auth.security.RestAccessDeniedHandler;
 import com.jpdictionary.auth.security.RestAuthenticationEntryPoint;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,6 +33,9 @@ public class SecurityConfig {
     private final RestAuthenticationEntryPoint restAuthenticationEntryPoint;
     private final RestAccessDeniedHandler restAccessDeniedHandler;
 
+    @Value("${app.security.public-swagger:false}")
+    private boolean publicSwagger;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
@@ -41,27 +45,41 @@ public class SecurityConfig {
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(restAuthenticationEntryPoint)
                         .accessDeniedHandler(restAccessDeniedHandler))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(
-                                "/v3/api-docs/**",
-                                "/swagger-ui/**",
-                                "/swagger-ui.html",
-                                "/actuator/health",
-                                "/actuator/info",
-                                "/auth/login",
-                                "/auth/register/**",
-                                "/dictionary/**",
-                                "/translate/**")
-                        .permitAll()
-                        .requestMatchers(HttpMethod.GET, "/public-decks/**", "/jlpt/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/jlpt/topics/*/quiz/submit").permitAll()
-                        .requestMatchers("/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/user/**").hasAnyRole("USER", "ADMIN")
-                        .anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers(
+                                    "/actuator/health",
+                                    "/actuator/info",
+                                    "/auth/login",
+                                    "/auth/register/**",
+                                    "/dictionary/**",
+                                    "/translate/**")
+                            .permitAll()
+                            .requestMatchers(HttpMethod.GET, "/public-decks/**", "/jlpt/**").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/jlpt/topics/*/quiz/submit").permitAll()
+                            .requestMatchers("/actuator/**").hasRole("ADMIN")
+                            .requestMatchers("/admin/**").hasRole("ADMIN")
+                            .requestMatchers("/user/**").hasAnyRole("USER", "ADMIN");
+                    configureSwaggerAccess(auth);
+                    auth.anyRequest().authenticated();
+                })
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(rateLimitFilter, JwtAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    private void configureSwaggerAccess(
+            org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer<
+                    HttpSecurity>.AuthorizationManagerRequestMatcherRegistry auth) {
+        var swaggerMatcher = auth.requestMatchers(
+                "/v3/api-docs/**",
+                "/swagger-ui/**",
+                "/swagger-ui.html");
+        if (publicSwagger) {
+            swaggerMatcher.permitAll();
+            return;
+        }
+        swaggerMatcher.hasRole("ADMIN");
     }
 
     @Bean

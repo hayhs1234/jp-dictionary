@@ -196,6 +196,48 @@ class RegistrationServiceImplTest {
     }
 
     @Test
+    @DisplayName("Should return uniform response without sending email when resend target is missing or already registered")
+    void testResendOtpReturnsUniformResponseWithoutSendingEmailWhenMissingOrAlreadyRegistered() {
+        when(userRepository.existsByEmailIgnoreCase("existing@komorebi.jp")).thenReturn(true);
+
+        OtpDispatchResponse existingResp = registrationService.resendOtp(
+                new ResendOtpRequest(" Existing@Komorebi.jp "));
+        assertEquals("existing@komorebi.jp", existingResp.getEmail());
+        assertEquals(300L, existingResp.getExpiresInSeconds());
+        assertEquals(60L, existingResp.getResendCooldownSeconds());
+        verify(pendingRegistrationRepository, never()).findByEmailForUpdate("existing@komorebi.jp");
+        verify(pendingRegistrationRepository, never()).save(any());
+        verify(otpEmailService, never()).sendRegistrationOtp(any(), any(), any(), anyLong());
+
+        when(userRepository.existsByEmailIgnoreCase("unknown@gmail.com")).thenReturn(false);
+        when(pendingRegistrationRepository.findByEmailForUpdate("unknown@gmail.com"))
+                .thenReturn(Optional.empty());
+
+        OtpDispatchResponse missingResp = registrationService.resendOtp(
+                new ResendOtpRequest("unknown@gmail.com"));
+        assertEquals("unknown@gmail.com", missingResp.getEmail());
+        assertEquals(300L, missingResp.getExpiresInSeconds());
+        assertEquals(60L, missingResp.getResendCooldownSeconds());
+        verify(pendingRegistrationRepository, never()).save(any());
+        verify(otpEmailService, never()).sendRegistrationOtp(any(), any(), any(), anyLong());
+    }
+
+    @Test
+    @DisplayName("Should return neutral error message when verifying OTP without pending session")
+    void testVerifyOtpMissingSessionReturnsNeutralMessage() {
+        when(pendingRegistrationRepository.findByEmailForUpdate("unknown@gmail.com"))
+                .thenReturn(Optional.empty());
+
+        InvalidOtpException ex = assertThrows(InvalidOtpException.class,
+                () -> registrationService.verifyOtpAndCreateUser(
+                        new VerifyOtpRequest("unknown@gmail.com", "123456")));
+
+        assertEquals(
+                "Mã OTP không hợp lệ hoặc phiên xác thực đã hết hạn. Vui lòng thử lại hoặc đăng ký lại.",
+                ex.getMessage());
+    }
+
+    @Test
     @DisplayName("Should verify OTP, create USER account, delete pending row, and return JWT")
     void testVerifyOtpSuccess() {
         PendingRegistration pending = PendingRegistration.builder()

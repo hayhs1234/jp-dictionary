@@ -62,6 +62,26 @@ class ProfileSecurityConfigTest {
     }
 
     @Test
+    @DisplayName("CORS origins must be externalized in base/prod and explicit in dev")
+    void testCorsConfigurationPerProfile() throws IOException {
+        List<PropertySource<?>> baseSources = yamlLoader.load("application", new ClassPathResource("application.yml"));
+        assertEquals("${CORS_ALLOWED_ORIGINS:}", findProperty(baseSources, "app.cors.allowed-origin-patterns"));
+
+        List<PropertySource<?>> prodSources = yamlLoader.load(
+                "application-prod", new ClassPathResource("application-prod.yml"));
+        assertEquals("${CORS_ALLOWED_ORIGINS:}", findProperty(prodSources, "app.cors.allowed-origin-patterns"));
+
+        ClassPathResource devResource = new ClassPathResource("application-dev.yml");
+        List<PropertySource<?>> devSources = yamlLoader.load("application-dev", devResource);
+        assertEquals(
+                "${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}",
+                findProperty(devSources, "app.cors.allowed-origin-patterns"));
+        String rawDev = new String(devResource.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertFalse(rawDev.contains("localhost:*"), "application-dev.yml must not use wildcard localhost port");
+        assertFalse(rawDev.contains("127.0.0.1:*"), "application-dev.yml must not use wildcard loopback port");
+    }
+
+    @Test
     @DisplayName("Dev config and docker-compose must not contain weak hardcoded default secrets")
     void testNoWeakFallbackSecretsInDevOrCompose() throws IOException {
         ClassPathResource devResource = new ClassPathResource("application-dev.yml");

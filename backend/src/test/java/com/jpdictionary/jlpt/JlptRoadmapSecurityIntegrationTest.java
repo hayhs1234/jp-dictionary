@@ -238,6 +238,7 @@ class JlptRoadmapSecurityIntegrationTest {
     void authenticatedLearnerCanUpdateProgressAndSyncDeck() throws Exception {
         String token = loginAndGetToken("user@komorebi.jp", "User@123");
 
+        when(jlptTopicVocabItemRepository.existsByDictionaryEntryId(1001L)).thenReturn(true);
         when(userJlptItemProgressRepository.findByUserIdAndItemTypeAndItemId(1L, JlptSkillType.VOCAB, 1001L))
                 .thenReturn(Optional.empty());
         when(userJlptItemProgressRepository.save(any(UserJlptItemProgress.class)))
@@ -315,6 +316,61 @@ class JlptRoadmapSecurityIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.deckId").value(56))
                 .andExpect(jsonPath("$.data.addedCount").value(1));
+    }
+
+    @Test
+    @DisplayName("Should reject oversized quiz payloads and invalid or nonexistent JLPT itemId values")
+    void shouldRejectOversizedQuizPayloadAndInvalidProgressItem() throws Exception {
+        List<Map<String, String>> oversizedAnswers = java.util.stream.IntStream.rangeClosed(1, 51)
+                .mapToObj(idx -> Map.of("questionKey", "V-" + idx, "selectedAnswer", "test"))
+                .toList();
+        mockMvc.perform(post("/jlpt/topics/1/quiz/submit")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("answers", oversizedAnswers))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/jlpt/topics/1/quiz/submit")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "answers", List.of(Map.of(
+                                        "questionKey", "Q".repeat(101),
+                                        "selectedAnswer", "ok"
+                                ))
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/jlpt/topics/1/quiz/submit")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "answers", List.of(Map.of(
+                                        "questionKey", "V-1",
+                                        "selectedAnswer", "A".repeat(501)
+                                ))
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        String token = loginAndGetToken("user@komorebi.jp", "User@123");
+
+        mockMvc.perform(put("/jlpt/progress/items")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "itemType", "VOCAB",
+                                "itemId", 0,
+                                "status", "LEARNED"
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        when(jlptTopicVocabItemRepository.existsByDictionaryEntryId(999999L)).thenReturn(false);
+        mockMvc.perform(put("/jlpt/progress/items")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "itemType", "VOCAB",
+                                "itemId", 999999L,
+                                "status", "LEARNED"
+                        ))))
+                .andExpect(status().isNotFound());
     }
 
     private String loginAndGetToken(String identifier, String password) throws Exception {

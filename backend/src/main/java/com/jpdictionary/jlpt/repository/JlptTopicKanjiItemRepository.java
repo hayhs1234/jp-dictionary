@@ -27,5 +27,7 @@ public interface JlptTopicKanjiItemRepository extends JpaRepository<JlptTopicKan
             + "FROM JlptTopicKanjiItem k "
             + "WHERE k.topic.jlptLevel = :level AND k.topic.published = true")
     List<JlptTopicItemProjection> findTopicItemPairsByLevel(@Param("level") String level);
+
+    boolean existsByKanjiEntryId(Long kanjiEntryId);
 }
 

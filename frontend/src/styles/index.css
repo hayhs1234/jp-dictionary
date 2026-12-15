@@ -1,5 +1,9 @@
 @import './tokens.css';
 
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 /* Traditional Washi Paper Accent & Ruby alignment */
 ruby {
   ruby-align: center;

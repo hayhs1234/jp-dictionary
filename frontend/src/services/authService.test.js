@@ -89,12 +89,23 @@ describe('authService unit tests', () => {
   });
 
   test('getCurrentUser, updateProfile, and getAdminUsers unwrap ApiResponse payloads', async () => {
-    axiosClient.get = async (url) => {
+    let capturedAdminParams = null;
+    axiosClient.get = async (url, config) => {
       if (url === '/auth/me') {
         return { success: true, data: { username: 'komorebi_admin', role: 'ADMIN' } };
       }
       if (url === '/admin/users') {
-        return { success: true, data: [{ id: 1 }, { id: 2 }] };
+        capturedAdminParams = config?.params;
+        return {
+          success: true,
+          data: {
+            items: [{ id: 1 }, { id: 2 }],
+            page: 1,
+            size: 10,
+            totalItems: 12,
+            totalPages: 2,
+          },
+        };
       }
       return null;
     };
@@ -109,8 +120,11 @@ describe('authService unit tests', () => {
     const updated = await authService.updateProfile({ displayName: 'Sensei' });
     assert.equal(updated.displayName, 'Sensei');
 
-    const users = await authService.getAdminUsers();
-    assert.equal(users.length, 2);
+    const usersPage = await authService.getAdminUsers({ page: 1, size: 10 });
+    assert.deepEqual(capturedAdminParams, { page: 1, size: 10 });
+    assert.equal(usersPage.items.length, 2);
+    assert.equal(usersPage.totalItems, 12);
+    assert.equal(usersPage.totalPages, 2);
   });
 
   test('extractApiError prioritizes backend message then field validation error', () => {

@@ -59,8 +59,10 @@ export const authService = {
     return unwrapData(res);
   },
 
-  async getAdminUsers() {
-    const res = await axiosClient.get('/admin/users');
+  async getAdminUsers({ page = 0, size = 20 } = {}) {
+    const res = await axiosClient.get('/admin/users', {
+      params: { page, size },
+    });
     return unwrapData(res);
   },
 };

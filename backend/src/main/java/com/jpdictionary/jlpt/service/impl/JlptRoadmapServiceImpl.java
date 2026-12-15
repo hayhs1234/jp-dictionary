@@ -234,6 +234,7 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
     @Transactional
     public JlptItemProgressDto updateItemProgress(String userIdentifier, UpdateItemProgressRequest request) {
         User user = resolveRequiredUser(userIdentifier);
+        validateItemExists(request.getItemType(), request.getItemId());
         String rawStatus = request.getStatus().trim().toUpperCase(Locale.ROOT);
 
         var existingOpt = itemProgressRepository.findByUserIdAndItemTypeAndItemId(
@@ -647,6 +648,19 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
     private JlptTopic resolveTopic(Long topicId) {
         return topicRepository.findByIdAndPublishedTrue(topicId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chủ đề JLPT với id: " + topicId));
+    }
+
+    private void validateItemExists(JlptSkillType itemType, Long itemId) {
+        boolean exists = switch (itemType) {
+            case VOCAB -> vocabItemRepository.existsByDictionaryEntryId(itemId);
+            case KANJI -> kanjiItemRepository.existsByKanjiEntryId(itemId);
+            case GRAMMAR -> grammarPointRepository.existsById(itemId);
+        };
+        if (!exists) {
+            throw new ResourceNotFoundException(
+                    "Không tìm thấy mục học JLPT " + itemType.name() + " với id: " + itemId
+            );
+        }
     }
 
     private User resolveOptionalUser(String identifier) {

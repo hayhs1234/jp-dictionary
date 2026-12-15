@@ -1,11 +1,10 @@
 package com.jpdictionary.auth.service;
 
+import com.jpdictionary.auth.dto.AdminUserPageDto;
 import com.jpdictionary.auth.dto.AuthResponse;
 import com.jpdictionary.auth.dto.LoginRequest;
 import com.jpdictionary.auth.dto.UpdateProfileRequest;
 import com.jpdictionary.auth.dto.UserProfileDto;
-
-import java.util.List;
 
 public interface AuthService {
 
@@ -17,6 +16,6 @@ public interface AuthService {
 
     void logout(String authorizationHeader);
 
-    List<UserProfileDto> listAllUsers();
+    AdminUserPageDto listUsers(int page, int size);
 }
 

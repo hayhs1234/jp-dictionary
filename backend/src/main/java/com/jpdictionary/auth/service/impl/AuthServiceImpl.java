@@ -1,5 +1,6 @@
 package com.jpdictionary.auth.service.impl;
 
+import com.jpdictionary.auth.dto.AdminUserPageDto;
 import com.jpdictionary.auth.dto.AuthResponse;
 import com.jpdictionary.auth.dto.LoginRequest;
 import com.jpdictionary.auth.dto.UpdateProfileRequest;
@@ -17,6 +18,8 @@ import com.jpdictionary.config.RateLimitProperties;
 import com.jpdictionary.config.RateLimitService;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -31,6 +34,8 @@ import java.util.Locale;
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
+
+    private static final int MAX_PAGE_SIZE = 50;
 
     private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
@@ -102,11 +107,22 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<UserProfileDto> listAllUsers() {
-        return userRepository.findAll(Sort.by(Sort.Direction.ASC, "id"))
-                .stream()
+    public AdminUserPageDto listUsers(int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
+        Page<User> userPage = userRepository.findAll(
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "id"))
+        );
+        List<UserProfileDto> items = userPage.getContent().stream()
                 .map(UserProfileDto::from)
                 .toList();
+        return AdminUserPageDto.builder()
+                .items(items)
+                .page(userPage.getNumber())
+                .size(userPage.getSize())
+                .totalItems(userPage.getTotalElements())
+                .totalPages(userPage.getTotalPages())
+                .build();
     }
 
     private User findUserByIdentifier(String identifier) {

@@ -29,7 +29,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -44,13 +45,16 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -159,8 +163,10 @@ class AuthSecurityIntegrationTest {
                                 .thenReturn(Optional.of(adminUser));
                 when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("admin@komorebi.jp", "admin@komorebi.jp"))
                                 .thenReturn(Optional.of(adminUser));
-                when(userRepository.findAll(any(Sort.class)))
-                                .thenReturn(List.of(standardUser, adminUser));
+                when(userRepository.findAll(any(Pageable.class))).thenAnswer(inv -> {
+                        Pageable pageable = inv.getArgument(0);
+                        return new PageImpl<>(List.of(standardUser, adminUser), pageable, 2);
+                });
                 when(dictionaryService.getTrendingKanji()).thenReturn(List.of());
         }
 
@@ -220,7 +226,17 @@ class AuthSecurityIntegrationTest {
                 mockMvc.perform(get("/admin/users")
                                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                                 .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.data.length()").value(2));
+                                .andExpect(jsonPath("$.data.items.length()").value(2))
+                                .andExpect(jsonPath("$.data.page").value(0))
+                                .andExpect(jsonPath("$.data.size").value(20))
+                                .andExpect(jsonPath("$.data.totalItems").value(2))
+                                .andExpect(jsonPath("$.data.totalPages").value(1));
+
+                mockMvc.perform(get("/admin/users?page=-1&size=999")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.data.page").value(0))
+                                .andExpect(jsonPath("$.data.size").value(50));
 
                 mockMvc.perform(post("/auth/logout")
                                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
@@ -364,6 +380,33 @@ class AuthSecurityIntegrationTest {
                                 .content(duplicateEmailPayload))
                                 .andExpect(status().isConflict())
                                 .andExpect(jsonPath("$.success").value(false));
+        }
+
+        @Test
+        @DisplayName("CORS preflight allows configured origin & safe headers and rejects untrusted origins/headers")
+        void testCorsPreflightRestrictions() throws Exception {
+                mockMvc.perform(options("/auth/login")
+                                .header(HttpHeaders.ORIGIN, "http://localhost:5173")
+                                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization,Content-Type"))
+                                .andExpect(status().isOk())
+                                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN,
+                                                "http://localhost:5173"))
+                                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS,
+                                                containsString("Authorization")));
+
+                mockMvc.perform(options("/auth/login")
+                                .header(HttpHeaders.ORIGIN, "https://evil.example.com")
+                                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
+                                .andExpect(status().isForbidden())
+                                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+
+                mockMvc.perform(options("/auth/login")
+                                .header(HttpHeaders.ORIGIN, "http://localhost:5173")
+                                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "X-Custom-Unsafe-Header"))
+                                .andExpect(status().isForbidden())
+                                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
         }
 
         private String loginAndExtractToken(String identifier, String password) throws Exception {

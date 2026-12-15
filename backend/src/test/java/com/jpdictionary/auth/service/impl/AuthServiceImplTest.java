@@ -1,5 +1,6 @@
 package com.jpdictionary.auth.service.impl;
 
+import com.jpdictionary.auth.dto.AdminUserPageDto;
 import com.jpdictionary.auth.dto.AuthResponse;
 import com.jpdictionary.auth.dto.LoginRequest;
 import com.jpdictionary.auth.dto.UpdateProfileRequest;
@@ -18,9 +19,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -127,19 +130,29 @@ class AuthServiceImplTest {
     }
 
     @Test
-    @DisplayName("Should revoke bearer token on logout and list users sorted by id")
+    @DisplayName("Should revoke bearer token on logout and paginate users with bounded page size")
     void testLogoutAndListUsers() {
         Instant expiresAt = Instant.now().plusSeconds(600);
         when(jwtService.extractBearerToken("Bearer sample-jwt")).thenReturn(Optional.of("sample-jwt"));
         when(jwtService.extractExpiration("sample-jwt")).thenReturn(expiresAt);
-        when(userRepository.findAll(any(Sort.class))).thenReturn(List.of(sampleUser));
+        when(userRepository.findAll(any(Pageable.class))).thenAnswer(inv -> {
+            Pageable pageable = inv.getArgument(0);
+            return new PageImpl<>(List.of(sampleUser), pageable, 1);
+        });
 
         authService.logout("Bearer sample-jwt");
         verify(tokenRevocationService).revoke("sample-jwt", expiresAt);
 
-        List<UserProfileDto> users = authService.listAllUsers();
-        assertEquals(1, users.size());
-        assertNotNull(users.get(0).getEmail());
+        AdminUserPageDto pageResult = authService.listUsers(-1, 999);
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(userRepository).findAll(pageableCaptor.capture());
+
+        assertEquals(0, pageableCaptor.getValue().getPageNumber());
+        assertEquals(50, pageableCaptor.getValue().getPageSize());
+        assertEquals(1, pageResult.getItems().size());
+        assertNotNull(pageResult.getItems().get(0).getEmail());
+        assertEquals(1L, pageResult.getTotalItems());
+        assertEquals(1, pageResult.getTotalPages());
     }
 
     @Test

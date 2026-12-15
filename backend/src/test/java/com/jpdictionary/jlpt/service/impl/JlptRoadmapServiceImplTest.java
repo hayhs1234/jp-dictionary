@@ -372,6 +372,7 @@ class JlptRoadmapServiceImplTest {
     void updateItemProgressShouldSaveOrResetProgress() {
         when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("user@komorebi.jp", "user@komorebi.jp"))
                 .thenReturn(Optional.of(learner));
+        when(vocabItemRepository.existsByDictionaryEntryId(1L)).thenReturn(true);
         UserJlptItemProgress existing = UserJlptItemProgress.builder()
                 .id(77L)
                 .user(learner)
@@ -397,6 +398,28 @@ class JlptRoadmapServiceImplTest {
         assertFalse(reset.isLearned());
         assertNull(reset.getStatus());
         verify(itemProgressRepository).delete(existing);
+    }
+
+    @Test
+    void updateItemProgressShouldRejectNonExistentItems() {
+        when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("user@komorebi.jp", "user@komorebi.jp"))
+                .thenReturn(Optional.of(learner));
+        when(vocabItemRepository.existsByDictionaryEntryId(9999L)).thenReturn(false);
+        when(kanjiItemRepository.existsByKanjiEntryId(8888L)).thenReturn(false);
+        when(grammarPointRepository.existsById(7777L)).thenReturn(false);
+
+        assertThrows(ResourceNotFoundException.class, () -> jlptRoadmapService.updateItemProgress(
+                "user@komorebi.jp",
+                new UpdateItemProgressRequest(JlptSkillType.VOCAB, 9999L, "LEARNED")
+        ));
+        assertThrows(ResourceNotFoundException.class, () -> jlptRoadmapService.updateItemProgress(
+                "user@komorebi.jp",
+                new UpdateItemProgressRequest(JlptSkillType.KANJI, 8888L, "LEARNING")
+        ));
+        assertThrows(ResourceNotFoundException.class, () -> jlptRoadmapService.updateItemProgress(
+                "user@komorebi.jp",
+                new UpdateItemProgressRequest(JlptSkillType.GRAMMAR, 7777L, "RESET")
+        ));
     }
 
     @Test

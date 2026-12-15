@@ -42,6 +42,8 @@ springdoc:
 app:
   security:
     public-swagger: false
+  cors:
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS:}
   jwt:
     revocation:
       store: ${TOKEN_REVOCATION_STORE:redis}

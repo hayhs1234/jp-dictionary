@@ -1,7 +1,7 @@
 # Tăng cường bảo mật hệ thống (`security-hardening`)
 
-**Trạng thái:** Đang triển khai (đã xong `P0`, `P1`, `P2.1` và `P2.2`)  
-**Cập nhật lần cuối:** 2026-12-12
+**Trạng thái:** Đang triển khai (đã xong toàn bộ `P0`, `P1` và `P2`)  
+**Cập nhật lần cuối:** 2026-12-15
 
 > **Mục tiêu:** Theo dõi tiến trình khắc phục các lỗ hổng và điểm yếu bảo mật được phát hiện ở Backend (Spring Boot), Frontend (React/Vite), Nginx/Docker và scripts theo thứ tự ưu tiên từ `P0` (khẩn cấp) đến `P3` (vệ sinh vận hành).
 
@@ -13,7 +13,7 @@
 | --- | :---: | :---: |
 | **P0 — Khẩn cấp (Critical / Blocking Prod)** | 3 | 3 |
 | **P1 — Ưu tiên cao (High)** | 2 | 2 |
-| **P2 — Trung bình (Medium)** | 5 | 2 |
+| **P2 — Trung bình (Medium)** | 5 | 5 |
 | **P3 — Thấp / Vận hành (Low)** | 2 | 0 |
 
 ---
@@ -103,44 +103,36 @@
     - `backend/src/test/java/com/jpdictionary/common/exception/GlobalExceptionHandlerTest.java` & `GoogleTranslationProviderTest.java` (kiểm tra che lỗi nội bộ 401/500, gửi header `X-goog-api-key`, và kiểm chứng API key bị redact trong log)
   - **Kết quả kiểm tra:** `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 235/235 tests pass.
 
-- [ ] **P2.3 — Externalize & siết chặt cấu hình CORS**
+- [x] **P2.3 — Externalize & siết chặt cấu hình CORS**
   - **Vấn đề:** `CorsConfig` hardcode `http://localhost:*`, `http://127.0.0.1:*`, `allowedHeaders("*")` và `allowCredentials(true)`.
-  - **File liên quan:**
-    - `backend/src/main/java/com/jpdictionary/config/CorsConfig.java`
-    - `backend/src/main/resources/application.yml`, `application-dev.yml`, `application-prod.yml`
-  - **Phương pháp sửa cụ thể:**
-    1. Đọc `app.cors.allowed-origin-patterns` từ cấu hình (`application-dev.yml` giữ localhost cụ thể như `http://localhost:5173`, `application-prod.yml` đọc từ `${CORS_ALLOWED_ORIGINS:}`).
-    2. Giới hạn `allowedHeaders` ở các header thực sự dùng (`Authorization`, `Content-Type`, `Accept`, `Origin`, `X-Requested-With`).
+  - **File đã sửa:**
+    - `backend/src/main/java/com/jpdictionary/config/CorsProperties.java` & `CorsConfig.java` (externalize cấu hình qua `app.cors.*`; mặc định origin rỗng = từ chối cross-origin; lọc phần tử trắng; fail-fast nếu dùng `"*"` khi bật credentials; giới hạn `allowedHeaders` ở `Authorization`, `Content-Type`, `Accept`, `Origin`, `X-Requested-With`)
+    - `backend/src/main/resources/application.yml` & `application-prod.yml` (đọc từ `${CORS_ALLOWED_ORIGINS:}`)
+    - `backend/src/main/resources/application-dev.yml` (chỉ mở `${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}`, bỏ wildcard port)
+    - `backend/.env.example` & `backend/src/test/resources/application-test.yml` (mẫu cấu hình `CORS_ALLOWED_ORIGINS` và cấu hình test)
+    - `backend/src/test/java/com/jpdictionary/config/CorsConfigTest.java`, `ProfileSecurityConfigTest.java` & `AuthSecurityIntegrationTest.java` (unit test policy/sanitize/wildcard-guard, kiểm tra YAML các profile, và kiểm thử preflight MockMvc)
+  - **Kết quả kiểm tra:** `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 240/240 tests pass.
 
-- [ ] **P2.4 — Loại bỏ CDN script không có SRI & bổ sung Security Headers trên Frontend/Nginx**
+- [x] **P2.4 — Loại bỏ CDN script không có SRI & bổ sung Security Headers trên Frontend/Nginx**
   - **Vấn đề:** `frontend/index.html` tải runtime `https://cdn.tailwindcss.com` không có SRI và không có CSP; `frontend/nginx.conf` thiếu toàn bộ HTTP security headers; JWT lưu trong `localStorage`.
-  - **File liên quan:**
-    - `frontend/index.html`
-    - `frontend/package.json`, `frontend/vite.config.js`, `frontend/src/styles/index.css`
-    - `frontend/nginx.conf`
-  - **Phương pháp sửa cụ thể:**
-    1. Cài đặt Tailwind CSS vào build step của Vite (`tailwindcss` + `@tailwindcss/vite` hoặc PostCSS) và chuyển theme config từ `<script id="tailwind-config">` sang cấu hình CSS/Tailwind nội bộ, xóa thẻ `<script src="https://cdn.tailwindcss.com...">` khỏi `index.html`.
-    2. Thêm vào `frontend/nginx.conf`:
-       - `X-Content-Type-Options "nosniff" always;`
-       - `X-Frame-Options "DENY" always;`
-       - `Referrer-Policy "strict-origin-when-cross-origin" always;`
-       - `Permissions-Policy "geolocation=(), microphone=(), camera=()" always;`
-       - `Content-Security-Policy` chỉ cho phép `script-src 'self'`, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`, `font-src 'self' https://fonts.gstatic.com`, `connect-src 'self' https://raw.githubusercontent.com https://cdn.jsdelivr.net` (phục vụ KanjiVG).
-       - *(Khi triển khai HTTPS qua reverse proxy/TLS)* Bật thêm `Strict-Transport-Security`.
+  - **File đã sửa:**
+    - `frontend/package.json` & `frontend/package-lock.json` (cài `tailwindcss@^3.4.17`, `postcss`, `autoprefixer`, `@tailwindcss/forms`, `@tailwindcss/container-queries` vào `devDependencies`)
+    - `frontend/tailwind.config.js` & `frontend/postcss.config.js` (chuyển toàn bộ theme tokens, `darkMode: 'class'`, fonts, plugins từ `<script id="tailwind-config">` sang build step nội bộ)
+    - `frontend/src/styles/index.css` & `frontend/index.html` (thêm `@tailwind base/components/utilities`, xóa CDN script & inline `tailwind-config`)
+    - `frontend/nginx.conf` (bật `server_tokens off;`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy` ở block `server`, kèm ghi chú HSTS khi chạy HTTPS)
+    - `frontend/src/utils/frontendSecurityConfig.test.js` (kiểm tra tự động `index.html`, `index.css`, `tailwind.config.js`, `nginx.conf`)
+  - **Lưu ý phạm vi:** Di chuyển JWT khỏi `localStorage` sang `HttpOnly` cookie yêu cầu thiết kế lại Auth + CSRF riêng nên không nằm trong phạm vi bản vá P2.4 này.
+  - **Kết quả kiểm tra:** `npm test` (94/94 pass), `npm run lint` (`oxlint --deny-warnings`: 0 warnings, 0 errors), `npm run build` (`vite build` thành công, bundle CSS `dist/assets/index-CXTLZd64.css` `45.06 kB`, `dist/index.html` không còn CDN/inline script).
 
-- [ ] **P2.5 — Bổ sung giới hạn kích thước đầu vào, xác thực `itemId` & phân trang Admin**
+- [x] **P2.5 — Bổ sung giới hạn kích thước đầu vào, xác thực `itemId` & phân trang Admin**
   - **Vấn đề:** `SubmitJlptQuizRequest.answers` chưa giới hạn số phần tử; `UpdateItemProgressRequest.itemId` thiếu `@Positive` và chưa kiểm tra tồn tại ở DB; `AdminUserController.listUsers()` trả toàn bộ bảng `users` không phân trang.
-  - **File liên quan:**
-    - `backend/src/main/java/com/jpdictionary/jlpt/dto/SubmitJlptQuizRequest.java`
-    - `backend/src/main/java/com/jpdictionary/jlpt/dto/JlptQuizAnswerItemRequest.java`
-    - `backend/src/main/java/com/jpdictionary/jlpt/dto/UpdateItemProgressRequest.java`
-    - `backend/src/main/java/com/jpdictionary/jlpt/service/impl/JlptRoadmapServiceImpl.java`
-    - `backend/src/main/java/com/jpdictionary/auth/controller/AdminUserController.java`
-    - `backend/src/main/java/com/jpdictionary/auth/service/impl/AuthServiceImpl.java`
-  - **Phương pháp sửa cụ thể:**
-    1. Thêm `@Size(max = 50)` cho `SubmitJlptQuizRequest.answers`; thêm `@Size(max = 100)` cho `questionKey` và `@Size(max = 500)` cho `selectedAnswer`.
-    2. Thêm `@Positive` cho `UpdateItemProgressRequest.itemId` và kiểm tra tồn tại thực tế theo `itemType` (`VOCAB` / `KANJI` / `GRAMMAR`) trong `JlptRoadmapServiceImpl.updateItemProgress`.
-    3. Bổ sung tham số `page`, `size` (giới hạn tối đa `50`–`100`) cho `GET /api/admin/users` (cập nhật đồng bộ `AdminUsersPage.jsx` và `authService.js`).
+  - **File đã sửa:**
+    - `backend/src/main/java/com/jpdictionary/jlpt/dto/SubmitJlptQuizRequest.java` & `JlptQuizAnswerItemRequest.java` (thêm `@Size(max = 50)` cho `answers`, `@Size(max = 100)` cho `questionKey`, `@Size(max = 500)` cho `selectedAnswer`)
+    - `backend/src/main/java/com/jpdictionary/jlpt/dto/UpdateItemProgressRequest.java`, `JlptTopicVocabItemRepository.java`, `JlptTopicKanjiItemRepository.java` & `JlptRoadmapServiceImpl.java` (thêm `@Positive` cho `itemId` và kiểm tra tồn tại thực tế theo `VOCAB` / `KANJI` / `GRAMMAR` trước khi cập nhật/reset tiến độ)
+    - `backend/src/main/java/com/jpdictionary/auth/dto/AdminUserPageDto.java`, `AuthService.java`, `AuthServiceImpl.java` & `AdminUserController.java` (phân trang `GET /api/admin/users?page=0&size=20` theo schema `{ items, page, size, totalItems, totalPages }`, giới hạn tối đa `50` bản ghi/trang)
+    - `frontend/src/services/authService.js` & `frontend/src/pages/AdminUsersPage.jsx` (truyền `page`/`size` và bổ sung giao diện phân trang Trước/Sau)
+    - `backend/src/test/...` (`JlptRoadmapServiceImplTest`, `JlptRoadmapSecurityIntegrationTest`, `AuthServiceImplTest`, `AuthSecurityIntegrationTest`) & `frontend/src/services/authService.test.js`
+  - **Kết quả kiểm tra:** Backend `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 242/242 tests pass; Frontend `npm test` (94/94 pass), `npm run lint` (0 warnings/errors), `npm run build` thành công.
 
 ---
 

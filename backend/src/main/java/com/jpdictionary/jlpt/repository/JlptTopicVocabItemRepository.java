@@ -27,5 +27,7 @@ public interface JlptTopicVocabItemRepository extends JpaRepository<JlptTopicVoc
             + "FROM JlptTopicVocabItem v "
             + "WHERE v.topic.jlptLevel = :level AND v.topic.published = true")
     List<JlptTopicItemProjection> findTopicItemPairsByLevel(@Param("level") String level);
+
+    boolean existsByDictionaryEntryId(Long dictionaryEntryId);
 }
 

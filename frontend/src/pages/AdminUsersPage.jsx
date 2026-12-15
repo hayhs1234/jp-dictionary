@@ -3,17 +3,34 @@ import { Link } from 'react-router-dom';
 import Icon from '../components/common/Icon.jsx';
 import authService, { extractApiError } from '../services/authService.js';
 
+const PAGE_SIZE = 20;
+
 export default function AdminUsersPage() {
   const [users, setUsers] = useState([]);
+  const [page, setPage] = useState(0);
+  const [totalItems, setTotalItems] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setErrorMsg('');
     authService
-      .getAdminUsers()
+      .getAdminUsers({ page, size: PAGE_SIZE })
       .then((data) => {
-        if (active) setUsers(Array.isArray(data) ? data : []);
+        if (!active) return;
+        if (Array.isArray(data)) {
+          setUsers(data);
+          setTotalItems(data.length);
+          setTotalPages(data.length > 0 ? 1 : 0);
+          return;
+        }
+        const items = Array.isArray(data?.items) ? data.items : [];
+        setUsers(items);
+        setTotalItems(Number.isFinite(data?.totalItems) ? data.totalItems : items.length);
+        setTotalPages(Number.isFinite(data?.totalPages) ? data.totalPages : (items.length > 0 ? 1 : 0));
       })
       .catch((err) => {
         if (active) setErrorMsg(extractApiError(err, 'Không thể tải danh sách người dùng.'));
@@ -24,7 +41,7 @@ export default function AdminUsersPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [page]);
 
   return (
     <section className="bg-surface-container-lowest border border-surface-container-high rounded-xl p-space-lg shadow-sm space-y-space-md">
@@ -102,6 +119,33 @@ export default function AdminUsersPage() {
               ))}
             </tbody>
           </table>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-surface-container-high text-body-sm text-on-surface-variant">
+            <span>
+              Tổng: <strong className="text-on-surface">{totalItems}</strong> tài khoản
+            </span>
+            <div className="flex items-center space-x-2">
+              <button
+                type="button"
+                disabled={page <= 0}
+                onClick={() => setPage((prev) => Math.max(0, prev - 1))}
+                className="px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-low hover:bg-surface-container text-on-surface text-label-md font-medium disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Trang trước
+              </button>
+              <span className="px-2 text-label-md font-medium text-on-surface">
+                Trang {totalPages > 0 ? page + 1 : 0} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page + 1 >= totalPages}
+                onClick={() => setPage((prev) => prev + 1)}
+                className="px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-low hover:bg-surface-container text-on-surface text-label-md font-medium disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Trang sau
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>

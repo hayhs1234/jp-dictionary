@@ -41,15 +41,20 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import org.mockito.ArgumentCaptor;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
@@ -380,6 +385,84 @@ class AuthSecurityIntegrationTest {
                                 .content(duplicateEmailPayload))
                                 .andExpect(status().isConflict())
                                 .andExpect(jsonPath("$.success").value(false));
+        }
+
+        @Test
+        @DisplayName("Resend OTP returns uniform 200 response for missing, registered, and pending emails")
+        void testResendOtpPreventsAccountEnumeration() throws Exception {
+                when(userRepository.existsByEmailIgnoreCase("unknown@gmail.com")).thenReturn(false);
+                when(pendingRegistrationRepository.findByEmailForUpdate("unknown@gmail.com"))
+                                .thenReturn(Optional.empty());
+
+                when(userRepository.existsByEmailIgnoreCase("user@komorebi.jp")).thenReturn(true);
+
+                PendingRegistration pending = PendingRegistration.builder()
+                                .id(11L)
+                                .email("pending@gmail.com")
+                                .username("pending_user")
+                                .passwordHash("hash")
+                                .displayName("Pending User")
+                                .jlptTarget("N5")
+                                .otpHash("otpHash")
+                                .expiresAt(LocalDateTime.now().plusMinutes(4))
+                                .lastSentAt(LocalDateTime.now().minusSeconds(90))
+                                .resendCount(0)
+                                .build();
+                when(userRepository.existsByEmailIgnoreCase("pending@gmail.com")).thenReturn(false);
+                when(pendingRegistrationRepository.findByEmailForUpdate("pending@gmail.com"))
+                                .thenReturn(Optional.of(pending));
+                when(pendingRegistrationRepository.save(any(PendingRegistration.class)))
+                                .thenAnswer(inv -> inv.getArgument(0));
+
+                MvcResult unknownResult = mockMvc.perform(post("/auth/register/resend-otp")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"email\":\"unknown@gmail.com\"}"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.success").value(true))
+                                .andExpect(jsonPath("$.data.email").value("unknown@gmail.com"))
+                                .andExpect(jsonPath("$.data.expiresInSeconds").isNumber())
+                                .andExpect(jsonPath("$.data.resendCooldownSeconds").isNumber())
+                                .andReturn();
+
+                MvcResult registeredResult = mockMvc.perform(post("/auth/register/resend-otp")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"email\":\"user@komorebi.jp\"}"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.success").value(true))
+                                .andExpect(jsonPath("$.data.email").value("user@komorebi.jp"))
+                                .andExpect(jsonPath("$.data.expiresInSeconds").isNumber())
+                                .andExpect(jsonPath("$.data.resendCooldownSeconds").isNumber())
+                                .andReturn();
+
+                MvcResult pendingResult = mockMvc.perform(post("/auth/register/resend-otp")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"email\":\"pending@gmail.com\"}"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.success").value(true))
+                                .andExpect(jsonPath("$.data.email").value("pending@gmail.com"))
+                                .andExpect(jsonPath("$.data.expiresInSeconds").isNumber())
+                                .andExpect(jsonPath("$.data.resendCooldownSeconds").isNumber())
+                                .andReturn();
+
+                String unknownMessage = objectMapper.readTree(unknownResult.getResponse().getContentAsString())
+                                .path("message").asText();
+                String registeredMessage = objectMapper.readTree(registeredResult.getResponse().getContentAsString())
+                                .path("message").asText();
+                String pendingMessage = objectMapper.readTree(pendingResult.getResponse().getContentAsString())
+                                .path("message").asText();
+
+                assertEquals(
+                                "Nếu email hợp lệ và đang chờ xác thực, mã OTP mới đã được gửi đến email của bạn",
+                                unknownMessage);
+                assertEquals(unknownMessage, registeredMessage);
+                assertEquals(registeredMessage, pendingMessage);
+
+                verify(otpEmailService, never())
+                                .sendRegistrationOtp(eq("unknown@gmail.com"), any(), any(), anyLong());
+                verify(otpEmailService, never())
+                                .sendRegistrationOtp(eq("user@komorebi.jp"), any(), any(), anyLong());
+                verify(otpEmailService, times(1))
+                                .sendRegistrationOtp(eq("pending@gmail.com"), eq("Pending User"), any(), anyLong());
         }
 
         @Test

@@ -58,7 +58,9 @@ public class AuthController {
     ) {
         OtpDispatchResponse response = registrationService.resendOtp(request);
         return ResponseEntity.ok(
-                ApiResponse.success("Mã OTP mới đã được gửi đến email của bạn", response));
+                ApiResponse.success(
+                        "Nếu email hợp lệ và đang chờ xác thực, mã OTP mới đã được gửi đến email của bạn",
+                        response));
     }
 
     @PostMapping("/login")

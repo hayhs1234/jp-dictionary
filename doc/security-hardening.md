@@ -1,6 +1,6 @@
 # Tăng cường bảo mật hệ thống (`security-hardening`)
 
-**Trạng thái:** Đang triển khai (đã xong toàn bộ `P0`, `P1` và `P2`)  
+**Trạng thái:** Đang triển khai (đã xong toàn bộ `P0`, `P1`, `P2` và `P3.1`)  
 **Cập nhật lần cuối:** 2026-12-15
 
 > **Mục tiêu:** Theo dõi tiến trình khắc phục các lỗ hổng và điểm yếu bảo mật được phát hiện ở Backend (Spring Boot), Frontend (React/Vite), Nginx/Docker và scripts theo thứ tự ưu tiên từ `P0` (khẩn cấp) đến `P3` (vệ sinh vận hành).
@@ -14,7 +14,7 @@
 | **P0 — Khẩn cấp (Critical / Blocking Prod)** | 3 | 3 |
 | **P1 — Ưu tiên cao (High)** | 2 | 2 |
 | **P2 — Trung bình (Medium)** | 5 | 5 |
-| **P3 — Thấp / Vận hành (Low)** | 2 | 0 |
+| **P3 — Thấp / Vận hành (Low)** | 2 | 1 |
 
 ---
 
@@ -138,9 +138,14 @@
 
 ## 4. Ưu tiên P3 — Cải thiện vận hành & vệ sinh mã nguồn (Low)
 
-- [ ] **P3.1 — Hạn chế Account Enumeration ở luồng đăng ký / gửi lại OTP**
-  - **File liên quan:** `backend/src/main/java/com/jpdictionary/auth/service/impl/RegistrationServiceImpl.java`
-  - **Phương pháp sửa:** Đánh giá lại thông báo trả về ở `/auth/register/resend-otp` để không xác nhận rõ email đã tồn tại hay chưa nếu không cần thiết về UX.
+- [x] **P3.1 — Hạn chế Account Enumeration ở luồng đăng ký / gửi lại OTP**
+  - **Vấn đề:** `POST /api/auth/register/resend-otp` trả về `400` (`"Không tìm thấy yêu cầu đăng ký..."`) khi email không có phiên chờ và `409` (`"Email này đã được đăng ký tài khoản"`) khi đã có tài khoản, cho phép rà soát trạng thái email; `POST /api/auth/register/verify-otp` cũng trả thông báo phân biệt rõ việc thiếu phiên chờ.
+  - **File đã sửa:**
+    - `backend/src/main/java/com/jpdictionary/auth/service/impl/RegistrationServiceImpl.java` (trong `resendOtp`, trả về `OtpDispatchResponse` đồng nhất `200 OK` không gửi email/không ghi DB khi email đã tồn tại trong `users` hoặc không có `PendingRegistration`, giữ nguyên cooldown/maxResends cho phiên hợp lệ; trong `verifyOtpAndCreateUser`, chuẩn hóa thông báo thiếu phiên sang thông điệp trung tính `"Mã OTP không hợp lệ hoặc phiên xác thực đã hết hạn. Vui lòng thử lại hoặc đăng ký lại."`; giữ nguyên `409` trên `POST /auth/register` để bảo toàn UX báo trùng username/email)
+    - `backend/src/main/java/com/jpdictionary/auth/controller/AuthController.java` (chuẩn hóa thông điệp trả về ở `/auth/register/resend-otp` thành `"Nếu email hợp lệ và đang chờ xác thực, mã OTP mới đã được gửi đến email của bạn"`)
+    - `frontend/src/pages/RegisterPage.jsx` (đồng bộ thông báo trung tính khi gửi lại OTP)
+    - `backend/src/test/java/com/jpdictionary/auth/service/impl/RegistrationServiceImplTest.java` & `AuthSecurityIntegrationTest.java` (bổ sung unit test & MockMvc test kiểm chứng response `200` đồng nhất ở `resend-otp` và thông báo trung tính ở `verify-otp`)
+  - **Kết quả kiểm tra:** Backend `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 245/245 tests pass; Frontend `npm test` (94/94 pass), `npm run lint` (`oxlint --deny-warnings`: 0 warnings, 0 errors), `npm run build` thành công.
 
 - [ ] **P3.2 — Cứng hóa Python scripts & `.gitignore` phía Frontend**
   - **File liên quan:** `scripts/convert_jmdict.py`, `scripts/import_dictionary.py`, `scripts/import_vocab_supplement.py`, `frontend/.gitignore`

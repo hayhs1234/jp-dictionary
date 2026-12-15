@@ -29,6 +29,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Locale;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -83,13 +84,15 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Transactional
     public OtpDispatchResponse resendOtp(ResendOtpRequest request) {
         String email = normalizeEmail(request.getEmail());
-        PendingRegistration pending = pendingRegistrationRepository.findByEmailForUpdate(email)
-                .orElseThrow(() -> new InvalidOtpException(
-                        "Không tìm thấy yêu cầu đăng ký cho email này. Vui lòng đăng ký lại."));
-
         if (userRepository.existsByEmailIgnoreCase(email)) {
-            throw new DuplicateResourceException("Email này đã được đăng ký tài khoản");
+            return buildDispatchResponse(email);
         }
+
+        Optional<PendingRegistration> pendingOptional = pendingRegistrationRepository.findByEmailForUpdate(email);
+        if (pendingOptional.isEmpty()) {
+            return buildDispatchResponse(email);
+        }
+        PendingRegistration pending = pendingOptional.get();
 
         LocalDateTime now = LocalDateTime.now();
         int nextResendCount = resolveNextResendCount(pending, now);
@@ -113,7 +116,7 @@ public class RegistrationServiceImpl implements RegistrationService {
         String otp = request.getOtp().trim();
         PendingRegistration pending = pendingRegistrationRepository.findByEmailForUpdate(email)
                 .orElseThrow(() -> new InvalidOtpException(
-                        "Không tìm thấy phiên xác thực cho email này. Vui lòng đăng ký lại."));
+                        "Mã OTP không hợp lệ hoặc phiên xác thực đã hết hạn. Vui lòng thử lại hoặc đăng ký lại."));
 
         LocalDateTime now = LocalDateTime.now();
         validateOtpUsable(pending, now);

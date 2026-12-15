@@ -207,7 +207,9 @@ export default function RegisterPage() {
       setOtpSecondsLeft(dispatch?.expiresInSeconds ?? 300);
       setResendSecondsLeft(dispatch?.resendCooldownSeconds ?? 60);
       setOtpDigits(Array(OTP_LENGTH).fill(''));
-      setInfoMsg('Đã gửi lại mã OTP mới tới email của bạn.');
+      setInfoMsg(
+        'Nếu email hợp lệ và đang chờ xác thực, mã OTP mới đã được gửi tới email của bạn.'
+      );
       otpInputRefs.current[0]?.focus();
     } catch (err) {
       setErrorMsg(extractApiError(err, 'Không thể gửi lại mã OTP lúc này.'));

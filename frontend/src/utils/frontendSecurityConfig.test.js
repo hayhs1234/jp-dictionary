@@ -53,5 +53,13 @@ describe('Frontend & Nginx Security Configuration (P2.4)', () => {
     const addHeaderCount = (nginxConf.match(/^\s*add_header\s+/gm) || []).length;
     assert.equal(addHeaderCount, 5);
   });
+
+  test('.gitignore excludes .env and .env.* files while preserving .env.example (P3.2)', () => {
+    const gitignore = fs.readFileSync(path.join(frontendRoot, '.gitignore'), 'utf8');
+    const lines = gitignore.split(/\r?\n/).map((line) => line.trim());
+    assert.equal(lines.includes('.env'), true);
+    assert.equal(lines.includes('.env.*'), true);
+    assert.equal(lines.includes('!.env.example'), true);
+  });
 });
 

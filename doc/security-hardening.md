@@ -1,7 +1,7 @@
 # Tăng cường bảo mật hệ thống (`security-hardening`)
 
-**Trạng thái:** Đang triển khai (đã xong toàn bộ `P0`, `P1`, `P2` và `P3.1`)  
-**Cập nhật lần cuối:** 2026-12-15
+**Trạng thái:** Hoàn thành toàn bộ (`P0`, `P1`, `P2`, `P3`)  
+**Cập nhật lần cuối:** 2026-12-16
 
 > **Mục tiêu:** Theo dõi tiến trình khắc phục các lỗ hổng và điểm yếu bảo mật được phát hiện ở Backend (Spring Boot), Frontend (React/Vite), Nginx/Docker và scripts theo thứ tự ưu tiên từ `P0` (khẩn cấp) đến `P3` (vệ sinh vận hành).
 
@@ -14,7 +14,7 @@
 | **P0 — Khẩn cấp (Critical / Blocking Prod)** | 3 | 3 |
 | **P1 — Ưu tiên cao (High)** | 2 | 2 |
 | **P2 — Trung bình (Medium)** | 5 | 5 |
-| **P3 — Thấp / Vận hành (Low)** | 2 | 1 |
+| **P3 — Thấp / Vận hành (Low)** | 2 | 2 |
 
 ---
 
@@ -147,12 +147,15 @@
     - `backend/src/test/java/com/jpdictionary/auth/service/impl/RegistrationServiceImplTest.java` & `AuthSecurityIntegrationTest.java` (bổ sung unit test & MockMvc test kiểm chứng response `200` đồng nhất ở `resend-otp` và thông báo trung tính ở `verify-otp`)
   - **Kết quả kiểm tra:** Backend `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 245/245 tests pass; Frontend `npm test` (94/94 pass), `npm run lint` (`oxlint --deny-warnings`: 0 warnings, 0 errors), `npm run build` thành công.
 
-- [ ] **P3.2 — Cứng hóa Python scripts & `.gitignore` phía Frontend**
-  - **File liên quan:** `scripts/convert_jmdict.py`, `scripts/import_dictionary.py`, `scripts/import_vocab_supplement.py`, `frontend/.gitignore`
-  - **Phương pháp sửa:**
-    1. Trong `scripts/convert_jmdict.py`, ưu tiên `defusedxml.ElementTree` khi parse XML (fallback có cảnh báo nếu chưa cài).
-    2. Trong `scripts/import_dictionary.py` và `scripts/import_vocab_supplement.py`, hỗ trợ đọc `DB_PASSWORD` từ biến môi trường hoặc `getpass.getpass()` thay vì bắt buộc truyền `--password` trên dòng lệnh.
-    3. Thêm `.env` và `.env.*` (`!.env.example`) vào `frontend/.gitignore`.
+- [x] **P3.2 — Cứng hóa Python scripts & `.gitignore` phía Frontend**
+  - **Vấn đề:** `scripts/convert_jmdict.py` dùng trực tiếp `xml.etree.ElementTree` khi parse XML; `scripts/import_dictionary.py` và `scripts/import_vocab_supplement.py` đặt mật khẩu mặc định yếu (`root`, `123456`) và khuyến khích truyền `--password` qua dòng lệnh; `frontend/.gitignore` chưa loại trừ `.env` và `.env.*`.
+  - **File đã sửa:**
+    - `scripts/convert_jmdict.py` (ưu tiên `defusedxml.ElementTree.iterparse` với `forbid_external=True` khi parse XML, giữ entity nội bộ của JMdict; fallback sang `xml.etree.ElementTree` kèm `RuntimeWarning` nếu chưa cài `defusedxml`)
+    - `scripts/import_dictionary.py` & `scripts/import_vocab_supplement.py` (bỏ default yếu `"root"` / `"123456"`, bổ sung helper `resolve_db_password` ưu tiên `--password` → `DB_PASSWORD` → `getpass.getpass()` chỉ khi chạy `--direct`, cập nhật hướng dẫn CLI)
+    - `scripts/tests/test_jmdict_pipeline.py` (bổ sung 6 tests kiểm tra `defusedxml` / fallback warning, thứ tự ưu tiên `DB_PASSWORD` / `getpass.getpass()` và chế độ không `--direct`)
+    - `frontend/.gitignore` (thêm `.env`, `.env.*`, `!.env.example`) & `frontend/src/utils/frontendSecurityConfig.test.js` (thêm test kiểm tra `.gitignore`)
+  - **Lưu ý vận hành:** Đã chạy `git rm --cached frontend/.env` để gỡ `frontend/.env` khỏi Git index (vẫn giữ file cục bộ trên máy và được `frontend/.gitignore` bỏ qua).
+  - **Kết quả kiểm tra:** Python `python -m unittest discover -s scripts/tests -v` → 12/12 tests pass; Frontend `npm test` (95/95 pass), `npm run lint` (`oxlint --deny-warnings`: 0 warnings, 0 errors), `npm run build` thành công, `npm audit --audit-level=high` → 0 vulnerabilities.
 
 ---
 

@@ -9,8 +9,8 @@ Cách dùng:
   1. Sinh file SQL tái sử dụng (dùng LAST_INSERT_ID() an toàn cho mọi DB):
      python scripts/import_vocab_supplement.py --output scripts/seed_jmdict_supplement.sql
 
-  2. Sinh file SQL VÀ nạp trực tiếp vào MySQL:
-     python scripts/import_vocab_supplement.py --direct --password 123456
+  2. Sinh file SQL VÀ nạp trực tiếp vào MySQL (đọc DB_PASSWORD hoặc nhập tương tác):
+     python scripts/import_vocab_supplement.py --direct
 """
 
 import argparse
@@ -20,13 +20,13 @@ import re
 import sys
 import unicodedata
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from import_dictionary import escape_sql, resolve_pos_categories
+from import_dictionary import escape_sql, resolve_db_password, resolve_pos_categories
 
 DEFAULT_INPUT = SCRIPT_DIR / "data" / "jmdict_supplement_180.json"
 DEFAULT_OUTPUT = SCRIPT_DIR / "seed_jmdict_supplement.sql"
@@ -562,7 +562,7 @@ def import_directly_to_mysql(
         conn.close()
 
 
-def main() -> None:
+def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Incremental JMDict Vocabulary Supplement Importer")
     parser.add_argument("--file", "-f", default=str(DEFAULT_INPUT), help="Path to JSON vocabulary file")
     parser.add_argument("--output", "-o", default=str(DEFAULT_OUTPUT), help="Path to output SQL file")
@@ -573,9 +573,17 @@ def main() -> None:
     parser.add_argument("--host", default=os.environ.get("DB_HOST", "localhost"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("DB_PORT", "3306")))
     parser.add_argument("--user", default=os.environ.get("DB_USERNAME", "root"))
-    parser.add_argument("--password", default=os.environ.get("DB_PASSWORD", "123456"))
+    parser.add_argument(
+        "--password",
+        default=None,
+        help="MySQL password (prefers DB_PASSWORD env var or interactive prompt)",
+    )
     parser.add_argument("--db", default=os.environ.get("DB_NAME", "japanese_learning_db"))
-    args = parser.parse_args()
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> None:
+    args = build_arg_parser().parse_args(argv)
 
     with open(args.file, "r", encoding="utf-8") as f:
         vocab_list = json.load(f)
@@ -595,12 +603,13 @@ def main() -> None:
         print(f"[OK] Generated reusable SQL file ({len(vocab_list)} entries): {args.output}")
 
     if args.direct:
+        db_password = resolve_db_password(args.password)
         inserted, skipped = import_directly_to_mysql(
             vocab_list,
             args.host,
             args.port,
             args.user,
-            args.password,
+            db_password,
             args.db,
             batch_size=args.batch_size,
             skip_index=args.skip_index,

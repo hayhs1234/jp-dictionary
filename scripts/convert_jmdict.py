@@ -20,9 +20,11 @@ import gzip
 import json
 import re
 import sys
-import xml.etree.ElementTree as ET
+import warnings
+import xml.etree.ElementTree as stdlib_et
 from pathlib import Path
 from typing import Any, BinaryIO, Dict, Iterable, List, Optional, Tuple
+from xml.etree.ElementTree import Element
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -242,6 +244,29 @@ def _build_forms_and_readings(kebs: List[str], rebs: List[str]) -> Tuple[List[Di
     return forms, readings
 
 
+def _xml_iterparse(stream: BinaryIO) -> Iterable[Tuple[str, Element]]:
+    """Stream-parse XML preferring defusedxml to block external entities (XXE)."""
+    try:
+        import defusedxml.ElementTree as defused_et  # type: ignore[import-not-found]
+    except ImportError:
+        warnings.warn(
+            "defusedxml is not installed; falling back to stdlib xml.etree.ElementTree. "
+            "Install defusedxml (`pip install defusedxml`) before parsing untrusted XML.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return stdlib_et.iterparse(stream, events=("end",))
+
+    # JMdict XML defines internal <!ENTITY> POS macros; keep them enabled while blocking XXE.
+    return defused_et.iterparse(
+        stream,
+        events=("end",),
+        forbid_dtd=False,
+        forbid_entities=False,
+        forbid_external=True,
+    )
+
+
 def parse_jmdict_xml_stream(
     stream: BinaryIO,
     vi_dict: Optional[Dict[str, str]] = None,
@@ -250,7 +275,7 @@ def parse_jmdict_xml_stream(
 ) -> List[Dict[str, Any]]:
     """Stream-parse JMdict XML into importer JSON entries."""
     entries: List[Dict[str, Any]] = []
-    context = ET.iterparse(stream, events=("end",))
+    context = _xml_iterparse(stream)
     for _event, elem in context:
         if elem.tag != "entry":
             continue
@@ -267,7 +292,7 @@ def parse_jmdict_xml_stream(
 
 
 def _convert_xml_entry(
-    elem: ET.Element,
+    elem: Element,
     vi_dict: Optional[Dict[str, str]],
     common_only: bool,
 ) -> Optional[Dict[str, Any]]:
@@ -319,7 +344,7 @@ def _convert_xml_entry(
     }
 
 
-def _extract_xml_senses(elem: ET.Element, vi_meaning: str) -> List[Dict[str, Any]]:
+def _extract_xml_senses(elem: Element, vi_meaning: str) -> List[Dict[str, Any]]:
     senses: List[Dict[str, Any]] = []
     inherited_pos: List[str] = []
     for idx, sense_el in enumerate(elem.findall("sense"), start=1):

@@ -10,15 +10,17 @@ Cách dùng:
   1. Sinh file SQL tương thích schema V9+ (có pitch_accent & dictionary_sense_pos_categories):
      python scripts/import_dictionary.py --output seed_dictionary_v9.sql
 
-  2. Nạp trực tiếp vào MySQL (cần pip install pymysql):
-     python scripts/import_dictionary.py --direct --host localhost --port 3306 --user root --password root --db japanese_learning_db
+  2. Nạp trực tiếp vào MySQL (cần pip install pymysql; đọc DB_PASSWORD hoặc nhập tương tác):
+     python scripts/import_dictionary.py --direct --host localhost --port 3306 --user root --db japanese_learning_db
 """
 
+import os
 import sys
 import json
+import getpass
 import argparse
 import urllib.request
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional, Sequence
 
 # Bộ dữ liệu từ vựng JLPT tiêu biểu (mở rộng đầy đủ N5-N1 kèm Nghĩa Tiếng Việt, Tiếng Anh, Kanji, Kana, Romaji)
 CORE_VOCABULARY = [
@@ -398,7 +400,25 @@ def generate_sql(vocab_list: List[Dict[str, Any]]) -> str:
 
     return "\n".join(sql_lines)
 
-def main():
+def resolve_db_password(cli_password: Optional[str]) -> str:
+    """Resolve MySQL password from CLI flag, DB_PASSWORD env var, or interactive prompt."""
+    if cli_password is not None:
+        return cli_password
+    env_password = os.environ.get("DB_PASSWORD")
+    if env_password:
+        return env_password
+    try:
+        prompted = getpass.getpass("MySQL Password: ")
+    except (EOFError, KeyboardInterrupt) as exc:
+        raise ValueError(
+            "DB_PASSWORD chưa được cấu hình và không thể nhập tương tác từ bàn phím."
+        ) from exc
+    if not prompted:
+        raise ValueError("Mật khẩu MySQL không được để trống (hãy đặt biến môi trường DB_PASSWORD).")
+    return prompted
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Japanese Dictionary Importer & Seeder (Schema V9+)")
     parser.add_argument("--output", "-o", default="seed_dictionary_v9.sql",
                         help="Đường dẫn file .sql đầu ra (tương thích schema V9+)")
@@ -407,10 +427,17 @@ def main():
     parser.add_argument("--host", default="localhost", help="MySQL Host")
     parser.add_argument("--port", type=int, default=3306, help="MySQL Port")
     parser.add_argument("--user", default="root", help="MySQL User")
-    parser.add_argument("--password", default="root", help="MySQL Password")
+    parser.add_argument(
+        "--password",
+        default=None,
+        help="MySQL Password (khuyến nghị dùng biến môi trường DB_PASSWORD hoặc nhập tương tác)",
+    )
     parser.add_argument("--db", default="japanese_learning_db", help="MySQL Database Name")
+    return parser
 
-    args = parser.parse_args()
+
+def main(argv: Optional[Sequence[str]] = None):
+    args = build_arg_parser().parse_args(argv)
 
     # Tải dữ liệu từ vựng
     if args.file:
@@ -432,12 +459,13 @@ def main():
         conn = None
         try:
             import pymysql
+            db_password = resolve_db_password(args.password)
             print(f"[+] Đang kết nối tới MySQL {args.host}:{args.port}/{args.db} ...")
             conn = pymysql.connect(
                 host=args.host,
                 port=args.port,
                 user=args.user,
-                password=args.password,
+                password=db_password,
                 database=args.db,
                 charset='utf8mb4',
                 autocommit=False

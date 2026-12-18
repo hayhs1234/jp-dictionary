@@ -44,6 +44,8 @@ management:
       show-details: when_authorized
       roles: ADMIN
   health:
+    mail:
+      enabled: ${MAIL_HEALTH_ENABLED:false}
     redis:
       enabled: ${REDIS_HEALTH_ENABLED:false}
 

@@ -9,12 +9,14 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -36,6 +38,7 @@ class ProfileSecurityConfigTest {
         assertEquals("${PUBLIC_SWAGGER:false}", findProperty(sources, "app.security.public-swagger"));
         assertEquals("${SPRINGDOC_API_DOCS_ENABLED:false}", findProperty(sources, "springdoc.api-docs.enabled"));
         assertEquals("${SPRINGDOC_SWAGGER_UI_ENABLED:false}", findProperty(sources, "springdoc.swagger-ui.enabled"));
+        assertEquals("${MAIL_HEALTH_ENABLED:false}", findProperty(sources, "management.health.mail.enabled"));
     }
 
     @Test
@@ -98,6 +101,107 @@ class ProfileSecurityConfigTest {
     }
 
     @Test
+    @DisplayName("Backend Dockerfile HEALTHCHECK must match servlet context-path /api/actuator/health")
+    void testBackendDockerfileHealthcheckUsesContextPath() throws IOException {
+        List<PropertySource<?>> sources = yamlLoader.load("application", new ClassPathResource("application.yml"));
+        Object rawContextPath = findProperty(sources, "server.servlet.context-path");
+        assertEquals("/api", rawContextPath);
+
+        Path dockerfilePath = Files.exists(Path.of("Dockerfile"))
+                ? Path.of("Dockerfile")
+                : Path.of("backend/Dockerfile");
+        String dockerfile = Files.readString(dockerfilePath, StandardCharsets.UTF_8);
+        String expectedHealthUrl = "http://127.0.0.1:8080" + rawContextPath + "/actuator/health";
+
+        assertTrue(dockerfile.contains("HEALTHCHECK"), "backend/Dockerfile must define HEALTHCHECK");
+        assertTrue(dockerfile.contains("--start-period=45s"),
+                "backend/Dockerfile HEALTHCHECK should allow 45s startup period");
+        assertTrue(dockerfile.contains(expectedHealthUrl),
+                "backend/Dockerfile HEALTHCHECK must target " + expectedHealthUrl);
+        assertFalse(dockerfile.contains("8080/actuator/health"),
+                "backend/Dockerfile HEALTHCHECK must not omit servlet context-path /api");
+    }
+
+    @Test
+    @DisplayName("docker-compose.yml wires full-stack services, healthchecks, and prod proxy security")
+    void testDockerComposeFullStackServicesAndSecurity() throws IOException {
+        Path composePath = Files.exists(Path.of("../docker-compose.yml"))
+                ? Path.of("../docker-compose.yml")
+                : Path.of("docker-compose.yml");
+        String composeYaml = Files.readString(composePath, StandardCharsets.UTF_8);
+
+        Map<String, Object> root = new Yaml().load(composeYaml);
+        Map<String, Object> services = asStringMap(root.get("services"));
+        assertTrue(services.containsKey("mysql"));
+        assertTrue(services.containsKey("redis"));
+        assertTrue(services.containsKey("meilisearch"));
+        assertTrue(services.containsKey("backend"));
+        assertTrue(services.containsKey("frontend"));
+
+        Map<String, Object> meilisearch = asStringMap(services.get("meilisearch"));
+        assertNotNull(meilisearch.get("healthcheck"), "meilisearch must define healthcheck");
+
+        Map<String, Object> backend = asStringMap(services.get("backend"));
+        assertNull(backend.get("ports"), "backend must not expose port 8080 directly on host");
+        Map<String, Object> backendDependsOn = asStringMap(backend.get("depends_on"));
+        assertServiceHealthy(backendDependsOn, "mysql");
+        assertServiceHealthy(backendDependsOn, "redis");
+        assertServiceHealthy(backendDependsOn, "meilisearch");
+
+        Map<String, Object> backendEnv = asStringMap(backend.get("environment"));
+        assertEquals("prod", backendEnv.get("SPRING_PROFILES_ACTIVE"));
+        assertEquals("${RATE_LIMIT_TRUST_FORWARDED_HEADERS:-true}",
+                backendEnv.get("RATE_LIMIT_TRUST_FORWARDED_HEADERS"));
+        assertTrue(String.valueOf(backendEnv.get("JWT_SECRET")).contains("JWT_SECRET"));
+        assertTrue(String.valueOf(backendEnv.get("DB_PASSWORD")).contains("DB_PASSWORD"));
+        assertTrue(String.valueOf(backendEnv.get("REDIS_PASSWORD")).contains("REDIS_PASSWORD"));
+
+        Map<String, Object> frontend = asStringMap(services.get("frontend"));
+        Map<String, Object> frontendDependsOn = asStringMap(frontend.get("depends_on"));
+        assertServiceHealthy(frontendDependsOn, "backend");
+    }
+
+    @Test
+    @DisplayName("backend/.dockerignore must exclude build artifacts, .env secrets, and .git")
+    void testBackendDockerignoreExcludesBuildArtifactsAndSecrets() throws IOException {
+        Path dockerignorePath = Files.exists(Path.of(".dockerignore"))
+                ? Path.of(".dockerignore")
+                : Path.of("backend/.dockerignore");
+        assertTrue(Files.exists(dockerignorePath), "backend/.dockerignore must exist");
+
+        List<String> lines = Files.readAllLines(dockerignorePath, StandardCharsets.UTF_8).stream()
+                .map(String::trim)
+                .toList();
+        assertTrue(lines.contains("target/"));
+        assertTrue(lines.contains(".env"));
+        assertTrue(lines.contains(".env.*"));
+        assertTrue(lines.contains(".git/"));
+    }
+
+    @Test
+    @DisplayName("CI workflow must validate compose config, nginx config, and container health smoke-test")
+    void testCiWorkflowValidatesComposeNginxAndContainerHealth() throws IOException {
+        Path ciPath = Files.exists(Path.of("../.github/workflows/ci.yml"))
+                ? Path.of("../.github/workflows/ci.yml")
+                : Path.of(".github/workflows/ci.yml");
+        String ciYaml = Files.readString(ciPath, StandardCharsets.UTF_8);
+
+        Map<String, Object> root = new Yaml().load(ciYaml);
+        Map<String, Object> jobs = asStringMap(root.get("jobs"));
+        Map<String, Object> dockerBuild = asStringMap(jobs.get("docker-build"));
+        assertNotNull(dockerBuild.get("steps"), "docker-build job must define steps");
+
+        assertTrue(ciYaml.contains("docker compose config -q"),
+                "CI must validate docker-compose.yml with docker compose config -q");
+        assertTrue(ciYaml.contains("--entrypoint nginx"),
+                "CI must verify frontend Nginx configuration syntax");
+        assertTrue(ciYaml.contains(".State.Health.Status"),
+                "CI must verify backend container reaches Docker healthy state");
+        assertTrue(ciYaml.contains("/api/actuator/health"),
+                "CI must smoke-test /api/actuator/health through Nginx reverse proxy");
+    }
+
+    @Test
     @DisplayName("AuthDemoDataInitializer loads only in dev profile when explicitly enabled")
     void testAuthDemoDataInitializerProfileAndPropertyGuard() {
         ApplicationContextRunner runner = new ApplicationContextRunner()
@@ -127,6 +231,18 @@ class ProfileSecurityConfigTest {
             }
         }
         return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> asStringMap(Object value) {
+        assertTrue(value instanceof Map<?, ?>, "Expected YAML mapping");
+        return (Map<String, Object>) value;
+    }
+
+    private void assertServiceHealthy(Map<String, Object> dependsOn, String serviceName) {
+        Map<String, Object> dependency = asStringMap(dependsOn.get(serviceName));
+        assertEquals("service_healthy", dependency.get("condition"),
+                serviceName + " dependency must wait for service_healthy");
     }
 }
 

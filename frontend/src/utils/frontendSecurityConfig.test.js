@@ -54,12 +54,43 @@ describe('Frontend & Nginx Security Configuration (P2.4)', () => {
     assert.equal(addHeaderCount, 5);
   });
 
+  test('nginx.conf proxies /api/ to backend without stripping /api prefix', () => {
+    const nginxConf = fs.readFileSync(path.join(frontendRoot, 'nginx.conf'), 'utf8');
+    const apiLocationMatch = nginxConf.match(/location\s+\/api\/\s*\{([\s\S]*?)\n\s*\}/);
+    assert.ok(apiLocationMatch, 'Expected location /api/ block in nginx.conf');
+
+    const apiBlock = apiLocationMatch[1];
+    assert.match(apiBlock, /^\s*proxy_pass\s+http:\/\/backend:8080;\s*$/m);
+    assert.equal(/proxy_pass\s+http:\/\/backend:8080\/;/.test(apiBlock), false);
+    assert.match(apiBlock, /^\s*proxy_set_header\s+Host\s+\$host;\s*$/m);
+    assert.match(apiBlock, /^\s*proxy_set_header\s+X-Real-IP\s+\$remote_addr;\s*$/m);
+    assert.match(
+      apiBlock,
+      /^\s*proxy_set_header\s+X-Forwarded-For\s+\$proxy_add_x_forwarded_for;\s*$/m
+    );
+    assert.match(apiBlock, /^\s*proxy_set_header\s+X-Forwarded-Proto\s+\$scheme;\s*$/m);
+  });
+
   test('.gitignore excludes .env and .env.* files while preserving .env.example (P3.2)', () => {
     const gitignore = fs.readFileSync(path.join(frontendRoot, '.gitignore'), 'utf8');
     const lines = gitignore.split(/\r?\n/).map((line) => line.trim());
     assert.equal(lines.includes('.env'), true);
     assert.equal(lines.includes('.env.*'), true);
     assert.equal(lines.includes('!.env.example'), true);
+  });
+
+  test('.dockerignore excludes node_modules, dist, .env files, and .git', () => {
+    const dockerignorePath = path.join(frontendRoot, '.dockerignore');
+    assert.equal(fs.existsSync(dockerignorePath), true, 'frontend/.dockerignore must exist');
+    const lines = fs
+      .readFileSync(dockerignorePath, 'utf8')
+      .split(/\r?\n/)
+      .map((line) => line.trim());
+    assert.equal(lines.includes('node_modules/'), true);
+    assert.equal(lines.includes('dist/'), true);
+    assert.equal(lines.includes('.env'), true);
+    assert.equal(lines.includes('.env.*'), true);
+    assert.equal(lines.includes('.git/'), true);
   });
 });
 

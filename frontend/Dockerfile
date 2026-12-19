@@ -13,7 +13,6 @@ RUN npm ci
 # Copy source and build static bundle
 COPY . .
 ARG VITE_API_BASE_URL=/api
-ARG VITE_GOOGLE_CLIENT_ID=
 RUN npm run build
 
 # Stage 2: Minimal Production Web Server stage

@@ -21,7 +21,7 @@ export default function JlptWordDetailModal({ entryId, onClose }) {
     setLoading(true);
     setErrorMsg('');
     dictionaryService
-      .getWordDetail(entryId)
+      .getWordDetail(entryId, { throwOnError: true })
       .then((detail) => {
         if (!cancelled) {
           setWord(detail);

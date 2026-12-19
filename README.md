@@ -4,7 +4,7 @@ Dự án từ điển và nền tảng học tiếng Nhật toàn diện kết h
 
 ## Cấu Trúc Dự Án
 - **`backend/`**: Spring Boot 3 API Server (Java 21, Spring Security, JWT, JPA, PostgreSQL/H2, OpenAPI Swagger).
-- **`frontend/`**: React 19 SPA (Vite 8, Tailwind CSS CDN + Tokens, Framer Motion, OGL WebGL, Lucide, Axios, Custom i18n, Oxlint, Node Native Test).
+- **`frontend/`**: React 19 SPA (Vite 8, React Router 7, Tailwind CSS 3, Axios, Wanakana, Oxlint, Node Native Test).
 
 ## 🚀 CI/CD Pipeline & Quality Gate
 Dự án được tích hợp sẵn hệ thống **Continuous Integration (CI)** chuẩn hóa trên GitHub Actions:

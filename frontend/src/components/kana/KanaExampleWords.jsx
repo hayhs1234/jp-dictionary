@@ -29,8 +29,9 @@ export default function KanaExampleWords({ char, examples = [] }) {
       let matched = null;
 
       for (const q of queries) {
-        const list = await dictionaryService.search({ q });
-        if (Array.isArray(list) && list.length > 0) {
+        const pageData = await dictionaryService.search({ q });
+        const list = Array.isArray(pageData?.items) ? pageData.items : [];
+        if (list.length > 0) {
           matched =
             list.find(
               (item) =>

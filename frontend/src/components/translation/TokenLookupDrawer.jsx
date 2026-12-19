@@ -35,8 +35,9 @@ export default function TokenLookupDrawer({ token, onClose }) {
 
         const lookupTerm = token.lemma || token.surface;
         if (lookupTerm) {
-          const matches = await dictionaryService.search({ q: lookupTerm });
-          if (active && Array.isArray(matches) && matches.length > 0) {
+          const pageData = await dictionaryService.search({ q: lookupTerm });
+          const matches = Array.isArray(pageData?.items) ? pageData.items : [];
+          if (active && matches.length > 0) {
             setSearchCandidates(matches.slice(0, 3));
             if (matches[0]?.id) {
               const detail = await dictionaryService.getWordDetail(matches[0].id);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Icon from './Icon.jsx';
-import { parseSvgStartPoint } from '../../utils/kanaHelpers.js';
+import { parseSvgStartPoint } from '../../utils/svgPathHelpers.js';
 
 const STROKE_DURATION_MS = 550;
 

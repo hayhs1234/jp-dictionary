@@ -13,23 +13,15 @@ Cấu trúc frontend chuẩn hóa cho dự án **JP Dictionary (Từ điển Ti�
 2. **Định tuyến (Routing)**:
    - `react-router-dom` (^7.18.4) với mô hình Layout & Protected Route
 3. **Giao diện & Styling (UI / CSS)**:
-   - Tailwind CSS Play CDN (kèm plugins `@tailwindcss/forms`, `@tailwindcss/container-queries`)
-   - CSS Variables / Custom Tokens Design System (`src/styles/tokens.css`, `src/styles/index.css`)
-   - `clsx` (^2.1.1) & `tailwind-merge` (^3.7.0) kết hợp trong `src/utils/cn.js`
-   - Google Fonts (`Inter`, `Plus Jakarta Sans`, `Noto Sans JP`)
-4. **Hiệu ứng & Đồ họa (Animations & WebGL)**:
-   - `framer-motion` (^14.0.0) - Micro-interactions, Modal & Page animations
-   - `ogl` (^1.0.11) - WebGL canvas background hiệu ứng cánh hoa anh đào & hạt lơ lửng tương tác chuột
-5. **Bộ Icon**:
-   - `lucide-react` (^1.47.0)
-6. **Quản lý trạng thái & Gọi API**:
+   - Tailwind CSS `3.4.19` (build qua PostCSS/Vite, kèm plugins `@tailwindcss/forms`, `@tailwindcss/container-queries`)
+   - Custom Styles (`src/styles/index.css`)
+   - Google Fonts (`Inter`, `Plus Jakarta Sans`, `Noto Sans`, `Noto Sans JP`)
+4. **Bộ Icon**:
+   - Google Material Symbols Outlined (qua `src/components/common/Icon.jsx`)
+5. **Quản lý trạng thái & Gọi API**:
    - `axios` (^1.20.0) - Interceptors tự động gắn JWT `Bearer` token & bóc tách `ApiResponse<T>` từ backend
-   - React Context API: `AuthContext`, `ThemeContext`, `I18nContext`
-7. **Xác thực (Authentication)**:
-   - `@react-oauth/google` (^0.13.5) - Google OAuth 2.0 Login
-8. **Đa ngôn ngữ (i18n)**:
-   - Custom i18n System (`src/i18n`) hỗ trợ Tiếng Việt (`vi`) & Tiếng Anh (`en`), tra cứu key phân cấp (`a.b.c`) và thế biến (`{count}`)
-9. **Kiểm tra & Kiểm thử (Tooling & Testing)**:
+   - React Context API: `AuthContext`
+6. **Kiểm tra & Kiểm thử (Tooling & Testing)**:
    - `oxlint` (^1.81.0) - Rust-based linter siêu tốc
    - Node.js Native Test Runner (`node --test`)
 
@@ -42,24 +34,17 @@ frontend/
 ├── .env.example              # Mẫu biến môi trường
 ├── .env                      # Cấu hình biến môi trường cục bộ
 ├── .gitignore                # Danh sách file bỏ qua khi commit Git
-├── index.html                # HTML entry, tải Tailwind CDN, Plugins, Google Fonts
+├── index.html                # HTML entry, tải Google Fonts & Material Symbols
 ├── package.json              # Khai báo dependency và scripts
 ├── vite.config.js            # Cấu hình Vite, alias '@', proxy sang Spring Boot :8080/api
 └── src/
     ├── assets/               # Hình ảnh, logo, icons tĩnh
     ├── components/
-    │   ├── auth/             # Component xác thực (AuthModal, GoogleLogin)
-    │   ├── canvas/           # WebGL OGL Particles Background
-    │   ├── common/           # UI Reusable (Button, Input, Badge, Modal)
+    │   ├── auth/             # Component xác thực (AuthModal)
+    │   ├── common/           # UI Reusable (Button, Input, Badge, Modal, Icon, ErrorBoundary, PageFallback)
     │   ├── dictionary/       # UI Từ điển (SearchBar, WordCard, KanjiCard)
     │   └── layout/           # Layout cố định (Header, Footer, MainLayout)
-    ├── contexts/             # React Contexts (AuthContext, ThemeContext, I18nContext)
-    ├── i18n/                 # Hệ thống đa ngôn ngữ tự xây dựng
-    │   ├── index.js          # Core engine dịch thuật & fallback
-    │   ├── i18n.test.js      # Unit test cho i18n engine
-    │   └── locales/
-    │       ├── en.js         # Bản dịch Tiếng Anh
-    │       └── vi.js         # Bản dịch Tiếng Việt
+    ├── contexts/             # React Contexts (AuthContext)
     ├── pages/                # Các trang chính
     │   ├── HomePage.jsx      # Trang chủ với tra cứu nhanh & thẻ nổi bật
     │   ├── SearchPage.jsx    # Trang kết quả tìm kiếm đa năng
@@ -72,14 +57,11 @@ frontend/
     ├── services/
     │   ├── api/
     │   │   └── axiosClient.js# Axios instance + JWT Interceptor + Auto ApiResponse unwrapper
-    │   ├── authService.js    # API Đăng nhập, Google OAuth, Đăng xuất
+    │   ├── authService.js    # API Đăng nhập, Đăng ký (OTP), Đăng xuất
     │   └── dictionaryService.js # API Tra từ vựng & Hán tự
     ├── styles/
-    │   ├── tokens.css        # Biến màu Design System (Light & Dark theme)
     │   └── index.css         # Glassmorphism utilities & global reset
     ├── utils/
-    │   ├── cn.js             # Kết hợp clsx + tailwind-merge
-    │   ├── cn.test.js        # Unit test cho cn utility
     │   ├── storage.js        # Safe LocalStorage wrapper
     │   └── token.js          # Quản lý JWT token & user profile
     ├── App.jsx               # Root Provider Wrapper

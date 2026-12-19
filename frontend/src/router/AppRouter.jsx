@@ -1,22 +1,24 @@
+import { lazy } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import MainLayout from '../components/layout/MainLayout.jsx';
 import HomePage from '../pages/HomePage.jsx';
-import SearchPage from '../pages/SearchPage.jsx';
-import TranslatePage from '../pages/TranslatePage.jsx';
-import KanaPage from '../pages/KanaPage.jsx';
-import KanjiPage from '../pages/KanjiPage.jsx';
-import LoginPage from '../pages/LoginPage.jsx';
-import RegisterPage from '../pages/RegisterPage.jsx';
-import ProfilePage from '../pages/ProfilePage.jsx';
-import DecksPage from '../pages/DecksPage.jsx';
-import FlashcardStudyPage from '../pages/FlashcardStudyPage.jsx';
-import PublicDecksPage from '../pages/PublicDecksPage.jsx';
-import PublicDeckDetailPage from '../pages/PublicDeckDetailPage.jsx';
-import AdminUsersPage from '../pages/AdminUsersPage.jsx';
-import JlptLevelDetailPage from '../pages/JlptLevelDetailPage.jsx';
-import JlptRoadmapOverviewPage from '../pages/JlptRoadmapOverviewPage.jsx';
 import NotFoundPage from '../pages/NotFoundPage.jsx';
 import ProtectedRoute from './ProtectedRoute.jsx';
+
+const SearchPage = lazy(() => import('../pages/SearchPage.jsx'));
+const TranslatePage = lazy(() => import('../pages/TranslatePage.jsx'));
+const KanaPage = lazy(() => import('../pages/KanaPage.jsx'));
+const KanjiPage = lazy(() => import('../pages/KanjiPage.jsx'));
+const LoginPage = lazy(() => import('../pages/LoginPage.jsx'));
+const RegisterPage = lazy(() => import('../pages/RegisterPage.jsx'));
+const ProfilePage = lazy(() => import('../pages/ProfilePage.jsx'));
+const DecksPage = lazy(() => import('../pages/DecksPage.jsx'));
+const FlashcardStudyPage = lazy(() => import('../pages/FlashcardStudyPage.jsx'));
+const PublicDecksPage = lazy(() => import('../pages/PublicDecksPage.jsx'));
+const PublicDeckDetailPage = lazy(() => import('../pages/PublicDeckDetailPage.jsx'));
+const AdminUsersPage = lazy(() => import('../pages/AdminUsersPage.jsx'));
+const JlptLevelDetailPage = lazy(() => import('../pages/JlptLevelDetailPage.jsx'));
+const JlptRoadmapOverviewPage = lazy(() => import('../pages/JlptRoadmapOverviewPage.jsx'));
 
 export default function AppRouter() {
   return (

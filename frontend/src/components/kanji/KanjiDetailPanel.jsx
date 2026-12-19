@@ -60,7 +60,7 @@ export default function KanjiDetailPanel({
       .search({ q: char })
       .then((results) => {
         if (cancelled) return;
-        const list = Array.isArray(results) ? results : [];
+        const list = Array.isArray(results?.items) ? results.items : [];
         const containing = list.filter((w) => w.kanji && w.kanji.includes(char));
         setRelatedWords((containing.length > 0 ? containing : list).slice(0, 5));
       })

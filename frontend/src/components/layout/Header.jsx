@@ -93,12 +93,15 @@ export default function Header() {
           >
             Bảng chữ cái
           </Link>
-          <a
-            className="text-on-surface-variant font-medium text-label-md font-label-md hover:text-primary hover:bg-surface-container-low transition-colors duration-150 px-1.5 py-1 rounded-lg"
-            href="#"
+          <Link
+            className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname.startsWith('/shadowing')
+                ? 'text-primary font-bold border-b-2 border-primary pb-1 px-1.5'
+                : 'text-on-surface-variant font-medium hover:text-primary hover:bg-surface-container-low px-1.5 py-1 rounded-lg'
+              }`}
+            to="/shadowing"
           >
             Video bài giảng
-          </a>
+          </Link>
           <Link
             className={`text-label-md font-label-md transition-colors duration-150 ${location.pathname === '/decks'
                 ? 'text-primary font-bold border-b-2 border-primary pb-1 px-1.5'
@@ -330,6 +333,15 @@ export default function Header() {
           to="/kana"
         >
           Bảng chữ cái
+        </Link>
+        <Link
+          className={`shrink-0 px-3 py-1 rounded-full text-label-sm font-semibold transition-colors ${location.pathname.startsWith('/shadowing')
+              ? 'bg-primary text-on-primary'
+              : 'bg-surface-container-low text-on-surface-variant'
+            }`}
+          to="/shadowing"
+        >
+          Video bài giảng
         </Link>
         <Link
           className={`shrink-0 px-3 py-1 rounded-full text-label-sm font-semibold transition-colors ${location.pathname === '/decks'

@@ -1,6 +1,7 @@
 package com.jpdictionary.common.exception;
 
 import com.jpdictionary.common.response.ApiResponse;
+import com.jpdictionary.shadowing.provider.TranscriptFetchException;
 import com.jpdictionary.translation.provider.TranslationProviderException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -69,6 +70,17 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleTranslationProviderException(TranslationProviderException ex) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(ApiResponse.error(ex.getMessage()));
+    }
+
+    @ExceptionHandler(TranscriptFetchException.class)
+    public ResponseEntity<ApiResponse<Map<String, String>>> handleTranscriptFetchException(
+            TranscriptFetchException ex) {
+        return ResponseEntity.status(ex.getHttpStatus())
+                .body(ApiResponse.<Map<String, String>>builder()
+                        .success(false)
+                        .message(ex.getMessage())
+                        .data(Map.of("errorCode", ex.getErrorCode()))
+                        .build());
     }
 
     @ExceptionHandler(BadCredentialsException.class)

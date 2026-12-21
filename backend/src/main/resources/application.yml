@@ -107,6 +107,17 @@ app:
       free-base-url: ${TRANSLATION_GOOGLE_FREE_URL:https://translate.googleapis.com}
       cloud-base-url: ${TRANSLATION_GOOGLE_CLOUD_URL:https://translation.googleapis.com}
       api-key: ${TRANSLATION_GOOGLE_API_KEY:}
+  shadowing:
+    max-duration-seconds: ${SHADOWING_MAX_DURATION_SECONDS:1800}
+    max-segments: ${SHADOWING_MAX_SEGMENTS:1200}
+    max-upload-bytes: ${SHADOWING_MAX_UPLOAD_BYTES:2097152}
+    connect-timeout-ms: ${SHADOWING_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${SHADOWING_READ_TIMEOUT_MS:10000}
+    translation-batch-size: ${SHADOWING_TRANSLATION_BATCH_SIZE:20}
+    max-translation-batch-chars: ${SHADOWING_MAX_TRANSLATION_BATCH_CHARS:1500}
+    auto-merge-gap-ms: 1200
+    auto-merge-max-chars: 70
+    auto-merge-max-duration-ms: 9000
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     store: ${RATE_LIMIT_STORE:redis}

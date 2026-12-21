@@ -47,14 +47,15 @@ public class SecurityConfig {
                         .accessDeniedHandler(restAccessDeniedHandler))
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers(
-                                    "/actuator/health",
-                                    "/actuator/info",
-                                    "/auth/login",
-                                    "/auth/register/**",
-                                    "/dictionary/**",
-                                    "/translate/**")
+                            "/actuator/health",
+                            "/actuator/info",
+                            "/auth/login",
+                            "/auth/register/**",
+                            "/dictionary/**",
+                            "/translate/**")
                             .permitAll()
-                            .requestMatchers(HttpMethod.GET, "/public-decks/**", "/jlpt/**").permitAll()
+                            .requestMatchers(HttpMethod.GET, "/public-decks/**", "/jlpt/**", "/shadowing/videos/**")
+                            .permitAll()
                             .requestMatchers(HttpMethod.POST, "/jlpt/topics/*/quiz/submit").permitAll()
                             .requestMatchers("/actuator/**").hasRole("ADMIN")
                             .requestMatchers("/admin/**").hasRole("ADMIN")

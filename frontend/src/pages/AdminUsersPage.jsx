@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../components/common/Icon.jsx';
+import AdminShadowingSection from '../components/shadowing/AdminShadowingSection.jsx';
 import authService, { extractApiError } from '../services/authService.js';
 
 const PAGE_SIZE = 20;
@@ -12,6 +13,7 @@ export default function AdminUsersPage() {
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+  const [activeTab, setActiveTab] = useState('users'); // users | shadowing
 
   useEffect(() => {
     let active = true;
@@ -66,13 +68,42 @@ export default function AdminUsersPage() {
         </Link>
       </div>
 
-      {errorMsg && (
-        <div className="p-3 rounded-lg bg-error-container/70 border border-error/30 text-on-error-container text-body-sm">
-          {errorMsg}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('users')}
+          className={`px-3.5 py-1.5 rounded-lg text-label-sm font-semibold transition-colors ${
+            activeTab === 'users'
+              ? 'bg-primary text-on-primary'
+              : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
+          }`}
+        >
+          Quản trị tài khoản
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('shadowing')}
+          className={`px-3.5 py-1.5 rounded-lg text-label-sm font-semibold transition-colors ${
+            activeTab === 'shadowing'
+              ? 'bg-primary text-on-primary'
+              : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
+          }`}
+        >
+          Quản lý Video Shadowing
+        </button>
+      </div>
 
-      {loading ? (
+      {activeTab === 'shadowing' ? (
+        <AdminShadowingSection />
+      ) : (
+        <>
+          {errorMsg && (
+            <div className="p-3 rounded-lg bg-error-container/70 border border-error/30 text-on-error-container text-body-sm">
+              {errorMsg}
+            </div>
+          )}
+
+          {loading ? (
         <div className="space-y-2 animate-pulse">
           <div className="h-10 bg-surface-container rounded-lg" />
           <div className="h-10 bg-surface-container-low rounded-lg" />
@@ -147,6 +178,8 @@ export default function AdminUsersPage() {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </section>
   );

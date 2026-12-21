@@ -19,6 +19,8 @@ const PublicDeckDetailPage = lazy(() => import('../pages/PublicDeckDetailPage.js
 const AdminUsersPage = lazy(() => import('../pages/AdminUsersPage.jsx'));
 const JlptLevelDetailPage = lazy(() => import('../pages/JlptLevelDetailPage.jsx'));
 const JlptRoadmapOverviewPage = lazy(() => import('../pages/JlptRoadmapOverviewPage.jsx'));
+const ShadowingLibraryPage = lazy(() => import('../pages/ShadowingLibraryPage.jsx'));
+const ShadowingPracticePage = lazy(() => import('../pages/ShadowingPracticePage.jsx'));
 
 export default function AppRouter() {
   return (
@@ -31,6 +33,8 @@ export default function AppRouter() {
         <Route path="kanji" element={<KanjiPage />} />
         <Route path="jlpt-roadmap" element={<JlptRoadmapOverviewPage />} />
         <Route path="jlpt-roadmap/:level" element={<JlptLevelDetailPage />} />
+        <Route path="shadowing" element={<ShadowingLibraryPage />} />
+        <Route path="shadowing/:videoId" element={<ShadowingPracticePage />} />
         <Route path="community-decks" element={<PublicDecksPage />} />
         <Route path="community-decks/:deckId" element={<PublicDeckDetailPage />} />
         <Route path="login" element={<LoginPage />} />

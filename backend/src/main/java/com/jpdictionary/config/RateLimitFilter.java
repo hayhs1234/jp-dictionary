@@ -91,6 +91,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if ("/translate".equals(path)) {
             return new RuleMatch("translate", resolvePrincipalOrIpKey(request), properties.getTranslate());
         }
+        if ("/shadowing/videos/import".equals(path) || "/shadowing/videos/import-file".equals(path)) {
+            return new RuleMatch("shadowing_import", resolvePrincipalOrIpKey(request),
+                    properties.getShadowingImport());
+        }
+        if (path.startsWith("/shadowing/videos/") && path.endsWith("/translate")) {
+            return new RuleMatch("shadowing_translate", resolvePrincipalOrIpKey(request),
+                    properties.getShadowingTranslate());
+        }
         return null;
     }
 

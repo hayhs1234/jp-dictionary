@@ -24,6 +24,8 @@ public class RateLimitProperties {
     private Policy registerIp = new Policy(5, 300L);
     private Policy verifyOtpIp = new Policy(10, 300L);
     private Policy translate = new Policy(15, 60L);
+    private Policy shadowingImport = new Policy(5, 60L);
+    private Policy shadowingTranslate = new Policy(10, 60L);
     private Policy kanjiDetail = new Policy(30, 60L);
     private Policy kanjiExternal = new Policy(20, 60L);
 

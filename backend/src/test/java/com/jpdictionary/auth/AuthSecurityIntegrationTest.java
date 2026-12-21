@@ -23,6 +23,9 @@ import com.jpdictionary.jlpt.repository.JlptTopicRepository;
 import com.jpdictionary.jlpt.repository.JlptTopicVocabItemRepository;
 import com.jpdictionary.jlpt.repository.UserJlptItemProgressRepository;
 import com.jpdictionary.jlpt.repository.UserJlptTopicQuizResultRepository;
+import com.jpdictionary.shadowing.repository.ShadowingSegmentRepository;
+import com.jpdictionary.shadowing.repository.ShadowingVideoRepository;
+import com.jpdictionary.shadowing.repository.UserShadowingHistoryRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -132,6 +135,15 @@ class AuthSecurityIntegrationTest {
 
         @MockitoBean
         private UserJlptTopicQuizResultRepository userJlptTopicQuizResultRepository;
+
+        @MockitoBean
+        private ShadowingVideoRepository shadowingVideoRepository;
+
+        @MockitoBean
+        private ShadowingSegmentRepository shadowingSegmentRepository;
+
+        @MockitoBean
+        private UserShadowingHistoryRepository userShadowingHistoryRepository;
 
         private User standardUser;
         private User adminUser;

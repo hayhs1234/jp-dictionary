@@ -122,6 +122,13 @@
     - `frontend/nginx.conf` (bật `server_tokens off;`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy` ở block `server`, kèm ghi chú HSTS khi chạy HTTPS)
     - `frontend/src/utils/frontendSecurityConfig.test.js` (kiểm tra tự động `index.html`, `index.css`, `tailwind.config.js`, `nginx.conf`)
   - **Lưu ý phạm vi:** Di chuyển JWT khỏi `localStorage` sang `HttpOnly` cookie yêu cầu thiết kế lại Auth + CSRF riêng nên không nằm trong phạm vi bản vá P2.4 này.
+  - **Cập nhật ngoại lệ Shadowing (CSP & Permissions-Policy):**
+    - **Lý do:** Các header P2.4 ban đầu chặn hoàn toàn tính năng Shadowing trên production (YouTube IFrame API, `<iframe>` video, thumbnail `i.ytimg.com`, ghi âm micro và phát lại `blob:` audio). Do ứng dụng là React SPA (điều hướng client-side sang `/shadowing/:id` không gửi HTTP request mới lên Nginx), ngoại lệ được đặt ở cấp `server` trong `frontend/nginx.conf` và giữ nguyên tổng số `add_header` = 5.
+    - **Thay đổi tối thiểu (least privilege):**
+      - `Permissions-Policy`: đổi `microphone=()` → `microphone=(self)` (giữ nguyên `geolocation=()`, `camera=()`).
+      - `Content-Security-Policy`: mở thêm `script-src` (`https://www.youtube.com`, `https://s.ytimg.com`), `img-src` (`https://i.ytimg.com`), `media-src` (`'self' blob:`), `frame-src` (`https://www.youtube.com`).
+    - **Bảo vệ giữ nguyên:** `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, không dùng `'unsafe-inline'`/`'unsafe-eval'` hay wildcard `*` trong `script-src`.
+    - **Kiểm chứng & follow-up:** `frontend/src/utils/frontendSecurityConfig.test.js` đã parse trực tiếp từng directive CSP để khóa hồi quy. Lưu ý vận hành: `getUserMedia` trên môi trường production (khác `localhost`) yêu cầu HTTPS (đồng thời bật dòng HSTS khi terminate TLS). Hai điểm nghẽn vận hành ngoài phạm vi CSP (`client_max_body_size` cho file phụ đề 2 MB và `proxy_read_timeout` cho dịch phụ đề video dài) được theo dõi riêng.
   - **Kết quả kiểm tra:** `npm test` (94/94 pass), `npm run lint` (`oxlint --deny-warnings`: 0 warnings, 0 errors), `npm run build` (`vite build` thành công, bundle CSS `dist/assets/index-CXTLZd64.css` `45.06 kB`, `dist/index.html` không còn CDN/inline script).
 
 - [x] **P2.5 — Bổ sung giới hạn kích thước đầu vào, xác thực `itemId` & phân trang Admin**

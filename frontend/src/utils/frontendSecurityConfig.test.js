@@ -42,13 +42,57 @@ describe('Frontend & Nginx Security Configuration (P2.4)', () => {
     assert.match(nginxConf, /add_header Referrer-Policy "strict-origin-when-cross-origin" always;/);
     assert.match(
       nginxConf,
-      /add_header Permissions-Policy "geolocation=\(\), microphone=\(\), camera=\(\)" always;/
+      /add_header Permissions-Policy "geolocation=\(\), microphone=\(self\), camera=\(\)" always;/
     );
-    assert.match(nginxConf, /add_header Content-Security-Policy "[^"]*script-src 'self'/);
-    assert.match(nginxConf, /https:\/\/fonts\.googleapis\.com/);
-    assert.match(nginxConf, /https:\/\/fonts\.gstatic\.com/);
-    assert.match(nginxConf, /https:\/\/raw\.githubusercontent\.com/);
-    assert.match(nginxConf, /https:\/\/cdn\.jsdelivr\.net/);
+
+    const cspMatch = nginxConf.match(/add_header Content-Security-Policy "([^"]+)" always;/);
+    assert.ok(cspMatch, 'Expected Content-Security-Policy header in nginx.conf');
+
+    const directives = new Map();
+    for (const part of cspMatch[1].split(';')) {
+      const tokens = part.trim().split(/\s+/).filter(Boolean);
+      if (tokens.length > 0) {
+        const [name, ...values] = tokens;
+        directives.set(name, values);
+      }
+    }
+
+    assert.deepEqual(directives.get('default-src'), ["'self'"]);
+    assert.deepEqual(directives.get('script-src'), [
+      "'self'",
+      'https://www.youtube.com',
+      'https://s.ytimg.com',
+    ]);
+    assert.deepEqual(directives.get('style-src'), [
+      "'self'",
+      "'unsafe-inline'",
+      'https://fonts.googleapis.com',
+    ]);
+    assert.deepEqual(directives.get('font-src'), ["'self'", 'https://fonts.gstatic.com']);
+    assert.deepEqual(directives.get('img-src'), [
+      "'self'",
+      'data:',
+      'blob:',
+      'https://i.ytimg.com',
+    ]);
+    assert.deepEqual(directives.get('media-src'), ["'self'", 'blob:']);
+    assert.deepEqual(directives.get('connect-src'), [
+      "'self'",
+      'https://raw.githubusercontent.com',
+      'https://cdn.jsdelivr.net',
+    ]);
+    assert.deepEqual(directives.get('frame-src'), ['https://www.youtube.com']);
+    assert.deepEqual(directives.get('object-src'), ["'none'"]);
+    assert.deepEqual(directives.get('base-uri'), ["'self'"]);
+    assert.deepEqual(directives.get('frame-ancestors'), ["'none'"]);
+    assert.deepEqual(directives.get('form-action'), ["'self'"]);
+
+    for (const token of directives.get('script-src')) {
+      assert.equal(["'unsafe-inline'", "'unsafe-eval'", '*'].includes(token), false);
+    }
+    for (const name of ['frame-src', 'img-src', 'media-src']) {
+      assert.equal(directives.get(name).includes('*'), false);
+    }
 
     const addHeaderCount = (nginxConf.match(/^\s*add_header\s+/gm) || []).length;
     assert.equal(addHeaderCount, 5);

@@ -9,6 +9,7 @@ import com.jpdictionary.shadowing.dto.ShadowingVideoDetailDto;
 import com.jpdictionary.shadowing.dto.TranslateVideoResponseDto;
 import com.jpdictionary.shadowing.entity.ShadowingSegment;
 import com.jpdictionary.shadowing.entity.ShadowingVideo;
+import com.jpdictionary.shadowing.entity.UserShadowingHistory;
 import com.jpdictionary.shadowing.enums.TranscriptSource;
 import com.jpdictionary.shadowing.enums.ViTranslationStatus;
 import com.jpdictionary.shadowing.provider.TranscriptProvider;
@@ -20,6 +21,7 @@ import com.jpdictionary.shadowing.repository.UserShadowingHistoryRepository;
 import com.jpdictionary.shadowing.service.ShadowingAnalysisService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.mock.web.MockMultipartFile;
 
@@ -180,6 +182,131 @@ class ShadowingServiceImplTest {
         assertThat(dto.getJlptLevel()).isEqualTo("N4");
         assertThat(dto.isFeatured()).isTrue();
         assertThat(dto.isHidden()).isTrue();
+    }
+
+    @Test
+    void reimportingExistingVideoPreservesSavedResumePosition() {
+        ShadowingVideo cached = ShadowingVideo.builder()
+                .id(1L).youtubeVideoId("dQw4w9WgXcQ").title("Cached")
+                .durationSeconds(120)
+                .transcriptSource(TranscriptSource.YOUTUBE_MANUAL)
+                .viTranslationStatus(ViTranslationStatus.NONE)
+                .build();
+        UserShadowingHistory existingHistory = UserShadowingHistory.builder()
+                .id(50L).userId(7L).videoId(1L).lastPositionMs(45_000)
+                .build();
+        when(videoRepository.findByYoutubeVideoId("dQw4w9WgXcQ")).thenReturn(Optional.of(cached));
+        when(historyRepository.findByUserIdAndVideoId(7L, 1L)).thenReturn(Optional.of(existingHistory));
+        when(segmentRepository.findByVideoIdOrderBySeqIndexAsc(1L)).thenReturn(List.of());
+
+        ShadowingVideoDetailDto result = service.importFromYouTube(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "learner");
+
+        assertThat(result.isFromCache()).isTrue();
+        assertThat(result.getLastPositionMs()).isEqualTo(45_000);
+        ArgumentCaptor<UserShadowingHistory> captor = ArgumentCaptor.forClass(UserShadowingHistory.class);
+        verify(historyRepository).save(captor.capture());
+        assertThat(captor.getValue().getLastPositionMs()).isEqualTo(45_000);
+        assertThat(captor.getValue().getLastPracticedAt()).isNotNull();
+    }
+
+    @Test
+    void reimportingExistingVideoWithoutHistoryCreatesHistoryAtZero() {
+        ShadowingVideo cached = ShadowingVideo.builder()
+                .id(2L).youtubeVideoId("dQw4w9WgXcQ").title("Cached")
+                .durationSeconds(120)
+                .transcriptSource(TranscriptSource.YOUTUBE_MANUAL)
+                .viTranslationStatus(ViTranslationStatus.NONE)
+                .build();
+        when(videoRepository.findByYoutubeVideoId("dQw4w9WgXcQ")).thenReturn(Optional.of(cached));
+        when(historyRepository.findByUserIdAndVideoId(7L, 2L)).thenReturn(Optional.empty());
+        when(segmentRepository.findByVideoIdOrderBySeqIndexAsc(2L)).thenReturn(List.of());
+
+        ShadowingVideoDetailDto result = service.importFromYouTube(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "learner");
+
+        assertThat(result.getLastPositionMs()).isZero();
+        ArgumentCaptor<UserShadowingHistory> captor = ArgumentCaptor.forClass(UserShadowingHistory.class);
+        verify(historyRepository).save(captor.capture());
+        assertThat(captor.getValue().getLastPositionMs()).isZero();
+    }
+
+    @Test
+    void uploadingSubtitleFileForExistingVideoResetsSavedPositionToZero() {
+        ShadowingVideo existing = ShadowingVideo.builder()
+                .id(12L).youtubeVideoId("abcdefghijk").title("Old Title")
+                .durationSeconds(120)
+                .transcriptSource(TranscriptSource.YOUTUBE_MANUAL)
+                .viTranslationStatus(ViTranslationStatus.NONE)
+                .build();
+        UserShadowingHistory existingHistory = UserShadowingHistory.builder()
+                .id(80L).userId(7L).videoId(12L).lastPositionMs(30_000)
+                .build();
+        String srt = "1\n00:00:00,000 --> 00:00:02,000\nはじめまして。\n";
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "lesson.srt", "text/plain", srt.getBytes(StandardCharsets.UTF_8));
+        when(videoRepository.findByYoutubeVideoId("abcdefghijk")).thenReturn(Optional.of(existing));
+        when(videoRepository.save(any(ShadowingVideo.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(segmentRepository.findByVideoIdOrderBySeqIndexAsc(12L)).thenReturn(List.of());
+        when(segmentRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+        when(historyRepository.findByUserIdAndVideoId(7L, 12L)).thenReturn(Optional.of(existingHistory));
+
+        ShadowingVideoDetailDto dto = service.importFromSubtitleFile(
+                "https://youtu.be/abcdefghijk", "Upload Test", file, "learner");
+
+        assertThat(dto.getLastPositionMs()).isZero();
+        ArgumentCaptor<UserShadowingHistory> captor = ArgumentCaptor.forClass(UserShadowingHistory.class);
+        verify(historyRepository).save(captor.capture());
+        assertThat(captor.getValue().getLastPositionMs()).isZero();
+    }
+
+    @Test
+    void updateHistoryPositionResetsToZeroWhenNearVideoEnd() {
+        ShadowingVideo shortVideo = ShadowingVideo.builder()
+                .id(20L).youtubeVideoId("shortvid123").title("Short")
+                .durationSeconds(60)
+                .transcriptSource(TranscriptSource.YOUTUBE_MANUAL)
+                .viTranslationStatus(ViTranslationStatus.NONE)
+                .build();
+        ShadowingVideo longVideo = ShadowingVideo.builder()
+                .id(21L).youtubeVideoId("longvid1234").title("Long")
+                .durationSeconds(600)
+                .transcriptSource(TranscriptSource.YOUTUBE_MANUAL)
+                .viTranslationStatus(ViTranslationStatus.NONE)
+                .build();
+        when(videoRepository.findByIdAndHiddenFalse(20L)).thenReturn(Optional.of(shortVideo));
+        when(videoRepository.findByIdAndHiddenFalse(21L)).thenReturn(Optional.of(longVideo));
+
+        service.updateHistoryPosition(20L, 55_500, "learner"); // <= 5s left on 60s video -> reset 0
+        service.updateHistoryPosition(21L, 570_000, "learner"); // 95% on 600s video -> reset 0
+        service.updateHistoryPosition(20L, 25_000, "learner"); // mid-video -> keep 25_000
+
+        ArgumentCaptor<UserShadowingHistory> captor = ArgumentCaptor.forClass(UserShadowingHistory.class);
+        verify(historyRepository, Mockito.times(3)).save(captor.capture());
+        List<UserShadowingHistory> saved = captor.getAllValues();
+        assertThat(saved.get(0).getLastPositionMs()).isZero();
+        assertThat(saved.get(1).getLastPositionMs()).isZero();
+        assertThat(saved.get(2).getLastPositionMs()).isEqualTo(25_000);
+    }
+
+    @Test
+    void getVideoDetailNormalizesNearEndPositionToZero() {
+        ShadowingVideo video = ShadowingVideo.builder()
+                .id(30L).youtubeVideoId("detailvid12").title("Detail")
+                .durationSeconds(100)
+                .transcriptSource(TranscriptSource.YOUTUBE_MANUAL)
+                .viTranslationStatus(ViTranslationStatus.NONE)
+                .build();
+        UserShadowingHistory history = UserShadowingHistory.builder()
+                .id(90L).userId(7L).videoId(30L).lastPositionMs(96_000)
+                .build();
+        when(videoRepository.findByIdAndHiddenFalse(30L)).thenReturn(Optional.of(video));
+        when(segmentRepository.findByVideoIdOrderBySeqIndexAsc(30L)).thenReturn(List.of());
+        when(historyRepository.findByUserIdAndVideoId(7L, 30L)).thenReturn(Optional.of(history));
+
+        ShadowingVideoDetailDto dto = service.getVideoDetail(30L, "learner");
+
+        assertThat(dto.getLastPositionMs()).isZero();
     }
 }
 

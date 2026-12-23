@@ -53,6 +53,9 @@ public class ShadowingServiceImpl implements ShadowingService {
 
     private static final Set<String> VALID_JLPT_LEVELS = Set.of("N5", "N4", "N3", "N2", "N1");
     private static final String THUMBNAIL_TEMPLATE = "https://i.ytimg.com/vi/%s/hqdefault.jpg";
+    private static final int RESUME_COMPLETE_REMAINING_MS = 5_000;
+    private static final int RESUME_MIN_DURATION_FOR_REMAINING_MS = 10_000;
+    private static final double RESUME_COMPLETE_RATIO = 0.95;
 
     private final ShadowingVideoRepository videoRepository;
     private final ShadowingSegmentRepository segmentRepository;
@@ -93,7 +96,9 @@ public class ShadowingServiceImpl implements ShadowingService {
         List<ShadowingSegment> segments = segmentRepository.findByVideoIdOrderBySeqIndexAsc(video.getId());
         Long userId = resolveOptionalUserId(userIdentifier);
         UserShadowingHistory history = findHistory(userId, video.getId());
-        Integer lastPos = history != null ? history.getLastPositionMs() : null;
+        Integer lastPos = history != null
+                ? normalizeResumePosition(history.getLastPositionMs(), video.getDurationSeconds())
+                : null;
         return toDetailDto(video, segments, true, lastPos);
     }
 
@@ -116,9 +121,9 @@ public class ShadowingServiceImpl implements ShadowingService {
         Optional<ShadowingVideo> existing = videoRepository.findByYoutubeVideoId(youtubeVideoId);
         if (existing.isPresent()) {
             ShadowingVideo video = existing.get();
-            upsertHistory(userId, video.getId(), 0);
+            int preservedPos = touchHistoryPreservingPosition(userId, video.getId(), video.getDurationSeconds());
             List<ShadowingSegment> segments = segmentRepository.findByVideoIdOrderBySeqIndexAsc(video.getId());
-            return toDetailDto(video, segments, true, 0);
+            return toDetailDto(video, segments, true, preservedPos);
         }
 
         TranscriptResult fetched = transcriptProvider.fetch(youtubeVideoId);
@@ -243,9 +248,9 @@ public class ShadowingServiceImpl implements ShadowingService {
     @Transactional
     public void updateHistoryPosition(Long videoId, int lastPositionMs, String userIdentifier) {
         Long userId = resolveRequiredUserId(userIdentifier);
-        videoRepository.findByIdAndHiddenFalse(videoId)
+        ShadowingVideo video = videoRepository.findByIdAndHiddenFalse(videoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài giảng video."));
-        upsertHistory(userId, videoId, Math.max(0, lastPositionMs));
+        upsertHistory(userId, videoId, normalizeResumePosition(lastPositionMs, video.getDurationSeconds()));
     }
 
     @Override
@@ -377,6 +382,35 @@ public class ShadowingServiceImpl implements ShadowingService {
         history.setLastPositionMs(lastPositionMs);
         history.setLastPracticedAt(LocalDateTime.now());
         historyRepository.save(history);
+    }
+
+    private int touchHistoryPreservingPosition(Long userId, Long videoId, int durationSeconds) {
+        UserShadowingHistory history = historyRepository.findByUserIdAndVideoId(userId, videoId)
+                .orElseGet(() -> UserShadowingHistory.builder()
+                        .userId(userId)
+                        .videoId(videoId)
+                        .lastPositionMs(0)
+                        .build());
+        int preserved = normalizeResumePosition(history.getLastPositionMs(), durationSeconds);
+        history.setLastPositionMs(preserved);
+        history.setLastPracticedAt(LocalDateTime.now());
+        historyRepository.save(history);
+        return preserved;
+    }
+
+    private int normalizeResumePosition(int rawPositionMs, int durationSeconds) {
+        int clamped = Math.max(0, rawPositionMs);
+        return isNearVideoEnd(clamped, durationSeconds) ? 0 : clamped;
+    }
+
+    private boolean isNearVideoEnd(int positionMs, int durationSeconds) {
+        if (durationSeconds <= 0) {
+            return false;
+        }
+        long durationMs = durationSeconds * 1000L;
+        return positionMs >= durationMs * RESUME_COMPLETE_RATIO
+                || (durationMs > RESUME_MIN_DURATION_FOR_REMAINING_MS
+                && durationMs - positionMs <= RESUME_COMPLETE_REMAINING_MS);
     }
 
     private UserShadowingHistory findHistory(Long userId, Long videoId) {

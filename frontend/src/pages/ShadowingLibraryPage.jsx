@@ -5,6 +5,7 @@ import VideoImportForm from '../components/shadowing/VideoImportForm.jsx';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import shadowingService, { extractShadowingError } from '../services/shadowingService.js';
 import {
+  computeResumeProgress,
   formatDurationSeconds,
   getTranscriptSourceLabel,
   getTranslationStatusLabel,
@@ -161,67 +162,87 @@ export default function ShadowingLibraryPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-space-md">
-            {videos.map((video) => (
-              <Link
-                key={video.id}
-                to={`/shadowing/${video.id}`}
-                className="group bg-surface-container-lowest border border-surface-container-high rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:border-primary/40 transition-all flex flex-col"
-              >
-                <div className="relative aspect-video bg-surface-container overflow-hidden">
-                  {video.thumbnailUrl ? (
-                    <img
-                      src={video.thumbnailUrl}
-                      alt={video.title}
-                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-outline">
-                      <Icon name="smart_display" className="text-5xl" />
-                    </div>
-                  )}
-                  <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 text-white text-xs font-mono font-semibold">
-                    {formatDurationSeconds(video.durationSeconds)}
-                  </span>
-                  {video.featured && (
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-primary text-on-primary text-[11px] font-bold">
-                      Bài mẫu
-                    </span>
-                  )}
-                </div>
-
-                <div className="p-space-md flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-1">
-                    <h3 className="text-body-md font-bold text-on-surface group-hover:text-primary line-clamp-2">
-                      {video.title}
-                    </h3>
-                    {video.channelName && (
-                      <p className="text-label-sm text-outline truncate">{video.channelName}</p>
+            {videos.map((video) => {
+              const progress = computeResumeProgress(video.lastPositionMs, video.durationSeconds);
+              return (
+                <Link
+                  key={video.id}
+                  to={`/shadowing/${video.id}`}
+                  className="group bg-surface-container-lowest border border-surface-container-high rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:border-primary/40 transition-all flex flex-col"
+                >
+                  <div className="relative aspect-video bg-surface-container overflow-hidden">
+                    {video.thumbnailUrl ? (
+                      <img
+                        src={video.thumbnailUrl}
+                        alt={video.title}
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-outline">
+                        <Icon name="smart_display" className="text-5xl" />
+                      </div>
                     )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-                    {video.jlptLevel && (
-                      <span className="px-2 py-0.5 rounded bg-primary-fixed text-primary">
-                        {video.jlptLevel}
+                    <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/75 text-white text-xs font-mono font-semibold">
+                      {formatDurationSeconds(video.durationSeconds)}
+                    </span>
+                    {video.featured && (
+                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-primary text-on-primary text-[11px] font-bold">
+                        Bài mẫu
                       </span>
                     )}
-                    <span
-                      className={`px-2 py-0.5 rounded ${
-                        video.transcriptSource === 'YOUTUBE_AUTO'
-                          ? 'bg-amber-100 text-amber-900'
-                          : 'bg-surface-container text-on-surface-variant'
-                      }`}
-                    >
-                      {getTranscriptSourceLabel(video.transcriptSource)}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-secondary-fixed/60 text-on-secondary-fixed-variant">
-                      {getTranslationStatusLabel(video.viTranslationStatus)}
-                    </span>
-                    <span className="ml-auto text-outline">{video.segmentCount} câu</span>
+                    {progress.shouldShow && (
+                      <div
+                        className="absolute bottom-0 left-0 right-0 h-1 bg-black/45"
+                        aria-label={progress.label}
+                      >
+                        <div
+                          className="h-full bg-primary transition-all"
+                          style={{ width: `${progress.percent}%` }}
+                        />
+                      </div>
+                    )}
                   </div>
-                </div>
-              </Link>
-            ))}
+
+                  <div className="p-space-md flex-1 flex flex-col justify-between gap-3">
+                    <div className="space-y-1">
+                      <h3 className="text-body-md font-bold text-on-surface group-hover:text-primary line-clamp-2">
+                        {video.title}
+                      </h3>
+                      {video.channelName && (
+                        <p className="text-label-sm text-outline truncate">{video.channelName}</p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                      {video.jlptLevel && (
+                        <span className="px-2 py-0.5 rounded bg-primary-fixed text-primary">
+                          {video.jlptLevel}
+                        </span>
+                      )}
+                      <span
+                        className={`px-2 py-0.5 rounded ${
+                          video.transcriptSource === 'YOUTUBE_AUTO'
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-surface-container text-on-surface-variant'
+                        }`}
+                      >
+                        {getTranscriptSourceLabel(video.transcriptSource)}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-secondary-fixed/60 text-on-secondary-fixed-variant">
+                        {getTranslationStatusLabel(video.viTranslationStatus)}
+                      </span>
+                      {progress.shouldShow && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-primary-fixed/80 text-primary">
+                          <Icon name="history" className="text-xs" />
+                          {progress.label}
+                        </span>
+                      )}
+                      <span className="ml-auto text-outline">{video.segmentCount} câu</span>
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         )}
       </section>

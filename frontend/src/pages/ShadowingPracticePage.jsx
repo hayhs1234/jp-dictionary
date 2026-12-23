@@ -10,9 +10,12 @@ import useShadowingShortcuts from '../hooks/useShadowingShortcuts.js';
 import useYouTubePlayer from '../hooks/useYouTubePlayer.js';
 import shadowingService, { extractShadowingError } from '../services/shadowingService.js';
 import {
+  RESUME_MIN_POSITION_MS,
   findActiveSegmentIndex,
   formatDurationSeconds,
+  formatTimestamp,
   getTranscriptSourceLabel,
+  normalizeResumePosition,
 } from '../utils/shadowingHelpers.js';
 
 export default function ShadowingPracticePage() {
@@ -38,35 +41,86 @@ export default function ShadowingPracticePage() {
   const [analysisLoadingId, setAnalysisLoadingId] = useState(null);
   const [analysisErrorBySegmentId, setAnalysisErrorBySegmentId] = useState({});
   const [selectedToken, setSelectedToken] = useState(null);
+  const [initialStartMs, setInitialStartMs] = useState(0);
+  const [resumedFromMs, setResumedFromMs] = useState(0);
 
   const recorder = useBrowserRecorder();
   const lastSavedPosRef = useRef(0);
+  const videoRef = useRef(null);
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  const flushedOnNavRef = useRef(false);
+
+  useEffect(() => {
+    videoRef.current = video;
+  }, [video]);
+
+  useEffect(() => {
+    isAuthenticatedRef.current = isAuthenticated;
+  }, [isAuthenticated]);
+
+  const saveProgress = useCallback(
+    (rawPosMs, { force = false, forceZero = false, keepalive = false } = {}) => {
+      const activeVideo = videoRef.current;
+      if (!isAuthenticatedRef.current || !activeVideo?.id) {
+        return Promise.resolve();
+      }
+      const normalized = normalizeResumePosition(rawPosMs, activeVideo.durationSeconds, {
+        forceZero,
+      });
+      if (normalized === null) {
+        return Promise.resolve();
+      }
+      if (!force && !forceZero && Math.abs(normalized - lastSavedPosRef.current) < 1000) {
+        return Promise.resolve();
+      }
+      const prevSavedPos = lastSavedPosRef.current;
+      lastSavedPosRef.current = normalized;
+
+      if (keepalive) {
+        return shadowingService.updateHistoryKeepalive(activeVideo.id, normalized);
+      }
+      return shadowingService.updateHistory(activeVideo.id, normalized).catch((err) => {
+        lastSavedPosRef.current = prevSavedPos;
+        console.warn('Không thể lưu tiến độ xem video:', err);
+      });
+    },
+    []
+  );
 
   useEffect(() => {
     let active = true;
+    flushedOnNavRef.current = false;
     setLoading(true);
     setErrorMsg('');
+    setResumedFromMs(0);
+    setInitialStartMs(0);
+    lastSavedPosRef.current = 0;
+
     shadowingService
       .getVideoDetail(videoId)
       .then((detail) => {
         if (!active) {
           return;
         }
+        const normalizedStart =
+          normalizeResumePosition(detail?.lastPositionMs || 0, detail?.durationSeconds || 0) || 0;
+        const startMs = normalizedStart >= RESUME_MIN_POSITION_MS ? normalizedStart : 0;
+        const hasVi = (detail?.segments || []).some((s) => Boolean(s.textVi));
+
+        videoRef.current = detail;
+        lastSavedPosRef.current = startMs;
         setVideo(detail);
         setSegments(Array.isArray(detail?.segments) ? detail.segments : []);
-        const hasVi = (detail?.segments || []).some((s) => Boolean(s.textVi));
         if (hasVi) {
           setShowTranslation(true);
         }
-        lastSavedPosRef.current = detail?.lastPositionMs || 0;
+        setInitialStartMs(startMs);
+        setResumedFromMs(startMs);
+        setLoading(false);
       })
       .catch((err) => {
         if (active) {
           setErrorMsg(extractShadowingError(err).message);
-        }
-      })
-      .finally(() => {
-        if (active) {
           setLoading(false);
         }
       });
@@ -75,10 +129,28 @@ export default function ShadowingPracticePage() {
     };
   }, [videoId]);
 
+  const handlePlayerStateChange = useCallback(
+    (state, currentMs, playerState) => {
+      if (!playerState) {
+        return;
+      }
+      if (state === playerState.PAUSED) {
+        saveProgress(currentMs);
+      } else if (state === playerState.ENDED) {
+        setResumedFromMs(0);
+        saveProgress(0, { force: true, forceZero: true });
+      }
+    },
+    [saveProgress]
+  );
+
   const player = useYouTubePlayer({
     youtubeVideoId: video?.youtubeVideoId || '',
-    initialStartMs: video?.lastPositionMs || 0,
+    initialStartMs,
+    enabled: !loading && Boolean(video?.youtubeVideoId),
+    onStateChange: handlePlayerStateChange,
   });
+  const { getCurrentTimeMs, hasInteractedRef } = player;
 
   const activeIndex = useMemo(
     () => findActiveSegmentIndex(segments, player.currentTimeMs),
@@ -92,23 +164,43 @@ export default function ShadowingPracticePage() {
     }
     const seg = segments[activeIndex];
     if (seg && player.currentTimeMs >= seg.endMs) {
-      player.seekTo(seg.startMs);
+      player.seekTo(seg.startMs, { userInitiated: true });
     }
   }, [loopCurrentSentence, player.isPlaying, player.currentTimeMs, activeIndex, segments, player]);
 
-  // Debounced history position persistence
+  // Periodic history persistence every 5s while playing (reads live ref, not state)
   useEffect(() => {
     if (!isAuthenticated || !video?.id || !player.isPlaying) {
       return undefined;
     }
     const timer = window.setInterval(() => {
-      if (Math.abs(player.currentTimeMs - lastSavedPosRef.current) >= 3000) {
-        lastSavedPosRef.current = player.currentTimeMs;
-        shadowingService.updateHistory(video.id, player.currentTimeMs).catch(() => {});
-      }
-    }, 10000);
+      saveProgress(getCurrentTimeMs());
+    }, 5000);
     return () => window.clearInterval(timer);
-  }, [isAuthenticated, video?.id, player.isPlaying, player.currentTimeMs]);
+  }, [isAuthenticated, video?.id, player.isPlaying, getCurrentTimeMs, saveProgress]);
+
+  // Flush progress on tab hide, page hide/refresh, and unmount (guarded against StrictMode)
+  useEffect(() => {
+    const flushIfInteracted = () => {
+      if (hasInteractedRef.current) {
+        saveProgress(getCurrentTimeMs(), { keepalive: true });
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushIfInteracted();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', flushIfInteracted);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', flushIfInteracted);
+      if (!flushedOnNavRef.current && hasInteractedRef.current) {
+        saveProgress(getCurrentTimeMs(), { keepalive: true });
+      }
+    };
+  }, [getCurrentTimeMs, hasInteractedRef, saveProgress]);
 
   const hasTranslation = useMemo(
     () => segments.some((seg) => seg.textVi && seg.textVi.trim()),
@@ -177,11 +269,33 @@ export default function ShadowingPracticePage() {
       if (!segment) {
         return;
       }
-      player.seekTo(segment.startMs);
+      player.seekTo(segment.startMs, { userInitiated: true });
       player.play();
+      if (segment.startMs >= RESUME_MIN_POSITION_MS) {
+        saveProgress(segment.startMs, { force: true });
+      } else {
+        saveProgress(0, { force: true, forceZero: true });
+      }
     },
-    [player]
+    [player, saveProgress]
   );
+
+  const handleRestartFromBeginning = useCallback(() => {
+    player.seekTo(0, { userInitiated: true });
+    setResumedFromMs(0);
+    saveProgress(0, { force: true, forceZero: true });
+  }, [player, saveProgress]);
+
+  const handleBackToLibrary = useCallback(async () => {
+    if (isAuthenticatedRef.current && videoRef.current?.id && hasInteractedRef.current) {
+      flushedOnNavRef.current = true;
+      await Promise.race([
+        saveProgress(getCurrentTimeMs()),
+        new Promise((resolve) => window.setTimeout(resolve, 400)),
+      ]);
+    }
+    navigate('/shadowing');
+  }, [getCurrentTimeMs, hasInteractedRef, saveProgress, navigate]);
 
   const handlePrevSegment = useCallback(() => {
     if (segments.length === 0) {
@@ -262,13 +376,14 @@ export default function ShadowingPracticePage() {
     <div className="space-y-space-md">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="space-y-1 min-w-0">
-          <Link
-            to="/shadowing"
+          <button
+            type="button"
+            onClick={handleBackToLibrary}
             className="inline-flex items-center gap-1 text-label-sm font-semibold text-primary hover:underline"
           >
             <Icon name="arrow_back" className="text-base" />
             <span>Thư viện Video bài giảng</span>
-          </Link>
+          </button>
           <h1 className="text-headline-sm font-bold text-on-surface truncate">{video.title}</h1>
           <div className="flex flex-wrap items-center gap-2 text-label-sm text-outline">
             {video.channelName && <span>{video.channelName}</span>}
@@ -293,6 +408,23 @@ export default function ShadowingPracticePage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-md items-start">
         <div className="lg:col-span-7 space-y-space-md">
+          {resumedFromMs >= RESUME_MIN_POSITION_MS && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-primary-fixed/50 border border-primary/25 text-on-surface text-body-sm">
+              <span className="inline-flex items-center gap-2 font-medium">
+                <Icon name="history" className="text-lg text-primary" />
+                <span>Đã tiếp tục từ {formatTimestamp(resumedFromMs)}</span>
+              </span>
+              <button
+                type="button"
+                onClick={handleRestartFromBeginning}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-surface-container-lowest border border-outline-variant text-label-sm font-semibold text-on-surface hover:bg-surface-container transition-colors"
+              >
+                <Icon name="replay" className="text-base" />
+                <span>Xem lại từ đầu</span>
+              </button>
+            </div>
+          )}
+
           <div className="relative aspect-video bg-black rounded-2xl overflow-hidden shadow-md border border-surface-container-high">
             <div ref={player.containerRef} className="w-full h-full" />
             {player.playerError && (

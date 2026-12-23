@@ -5,6 +5,9 @@ import {
   formatTimestamp,
   findActiveSegmentIndex,
   tokensToRomaji,
+  isNearVideoEnd,
+  normalizeResumePosition,
+  computeResumeProgress,
 } from './shadowingHelpers.js';
 
 test('extractYouTubeId parses supported YouTube formats and rejects invalid hosts', () => {
@@ -42,5 +45,36 @@ test('tokensToRomaji converts kana readings with spacing', () => {
     { surface: '。', reading: '。', partOfSpeech: 'PUNCTUATION' },
   ]);
   assert.equal(romaji, 'kyou ha');
+});
+
+test('isNearVideoEnd handles short, standard, long, and unknown duration videos', () => {
+  assert.equal(isNearVideoEnd(3_700, 4), false);
+  assert.equal(isNearVideoEnd(3_800, 4), true);
+  assert.equal(isNearVideoEnd(54_000, 60), false);
+  assert.equal(isNearVideoEnd(55_000, 60), true);
+  assert.equal(isNearVideoEnd(569_000, 600), false);
+  assert.equal(isNearVideoEnd(570_000, 600), true);
+  assert.equal(isNearVideoEnd(50_000, 0), false);
+});
+
+test('normalizeResumePosition filters tiny positions and resets near end', () => {
+  assert.equal(normalizeResumePosition(0, 120), null);
+  assert.equal(normalizeResumePosition(500, 120), null);
+  assert.equal(normalizeResumePosition(0, 120, { forceZero: true }), 0);
+  assert.equal(normalizeResumePosition(1_250.9, 120), 1_250);
+  assert.equal(normalizeResumePosition(116_000, 120), 0);
+  assert.equal(normalizeResumePosition(-10, 120), 0);
+});
+
+test('computeResumeProgress returns progress metadata only for active mid-video positions', () => {
+  assert.deepEqual(computeResumeProgress(0, 120), { shouldShow: false, percent: 0, label: '' });
+  assert.deepEqual(computeResumeProgress(500, 120), { shouldShow: false, percent: 0, label: '' });
+  assert.deepEqual(computeResumeProgress(116_000, 120), { shouldShow: false, percent: 0, label: '' });
+  assert.deepEqual(computeResumeProgress(30_000, 0), { shouldShow: false, percent: 0, label: '' });
+
+  const mid = computeResumeProgress(65_000, 130);
+  assert.equal(mid.shouldShow, true);
+  assert.equal(mid.percent, 50);
+  assert.equal(mid.label, 'Tiếp tục từ 01:05');
 });
 

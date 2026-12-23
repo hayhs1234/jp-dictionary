@@ -30,9 +30,18 @@ function loadYouTubeIframeApi() {
   return ytApiPromise;
 }
 
-export default function useYouTubePlayer({ youtubeVideoId, initialStartMs = 0 }) {
+export default function useYouTubePlayer({
+  youtubeVideoId,
+  initialStartMs = 0,
+  enabled = true,
+  onStateChange,
+}) {
   const containerRef = useRef(null);
   const playerRef = useRef(null);
+  const initialStartMsRef = useRef(initialStartMs);
+  const onStateChangeRef = useRef(onStateChange);
+  const latestTimeMsRef = useRef(initialStartMs);
+  const hasInteractedRef = useRef(false);
   const [isReady, setIsReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(initialStartMs);
@@ -40,10 +49,23 @@ export default function useYouTubePlayer({ youtubeVideoId, initialStartMs = 0 })
   const [playerError, setPlayerError] = useState('');
 
   useEffect(() => {
-    if (!youtubeVideoId || !containerRef.current) {
+    initialStartMsRef.current = Math.max(0, Number(initialStartMs) || 0);
+  }, [initialStartMs]);
+
+  useEffect(() => {
+    onStateChangeRef.current = onStateChange;
+  }, [onStateChange]);
+
+  useEffect(() => {
+    if (!enabled || !youtubeVideoId || !containerRef.current) {
       return undefined;
     }
     let disposed = false;
+    const startMs = Math.max(0, Number(initialStartMsRef.current) || 0);
+    latestTimeMsRef.current = startMs;
+    hasInteractedRef.current = false;
+    setCurrentTimeMs(startMs);
+    setIsPlaying(false);
     setIsReady(false);
     setPlayerError('');
 
@@ -58,22 +80,41 @@ export default function useYouTubePlayer({ youtubeVideoId, initialStartMs = 0 })
             rel: 0,
             modestbranding: 1,
             playsinline: 1,
-            start: initialStartMs > 1000 ? Math.floor(initialStartMs / 1000) : 0,
+            start: startMs >= 1000 ? Math.floor(startMs / 1000) : 0,
           },
           events: {
             onReady: () => {
-              if (!disposed) {
-                setIsReady(true);
+              if (disposed) {
+                return;
+              }
+              setIsReady(true);
+              if (startMs >= 1000 && playerRef.current?.seekTo) {
+                const actualMs = playerRef.current.getCurrentTime
+                  ? Math.floor(playerRef.current.getCurrentTime() * 1000)
+                  : 0;
+                if (Math.abs(actualMs - startMs) > 1500) {
+                  playerRef.current.seekTo(startMs / 1000, true);
+                }
+                latestTimeMsRef.current = startMs;
+                setCurrentTimeMs(startMs);
               }
             },
             onStateChange: (event) => {
               if (disposed) {
                 return;
               }
-              setIsPlaying(event.data === YT.PlayerState.PLAYING);
-              if (playerRef.current?.getCurrentTime) {
-                setCurrentTimeMs(Math.floor(playerRef.current.getCurrentTime() * 1000));
+              const playing = event.data === YT.PlayerState.PLAYING;
+              setIsPlaying(playing);
+              if (playing || event.data === YT.PlayerState.ENDED) {
+                hasInteractedRef.current = true;
               }
+              let ms = latestTimeMsRef.current;
+              if (playerRef.current?.getCurrentTime) {
+                ms = Math.floor(playerRef.current.getCurrentTime() * 1000);
+                latestTimeMsRef.current = ms;
+                setCurrentTimeMs(ms);
+              }
+              onStateChangeRef.current?.(event.data, ms, YT.PlayerState);
             },
             onError: () => {
               if (!disposed) {
@@ -100,7 +141,7 @@ export default function useYouTubePlayer({ youtubeVideoId, initialStartMs = 0 })
       }
       playerRef.current = null;
     };
-  }, [youtubeVideoId, initialStartMs]);
+  }, [youtubeVideoId, enabled]);
 
   useEffect(() => {
     if (!isReady) {
@@ -108,14 +149,35 @@ export default function useYouTubePlayer({ youtubeVideoId, initialStartMs = 0 })
     }
     const intervalId = window.setInterval(() => {
       if (playerRef.current?.getCurrentTime) {
-        setCurrentTimeMs(Math.floor(playerRef.current.getCurrentTime() * 1000));
+        const ms = Math.floor(playerRef.current.getCurrentTime() * 1000);
+        latestTimeMsRef.current = ms;
+        setCurrentTimeMs(ms);
       }
     }, isPlaying ? 150 : 600);
     return () => window.clearInterval(intervalId);
   }, [isReady, isPlaying]);
 
-  const seekTo = useCallback((ms) => {
+  const getCurrentTimeMs = useCallback(() => {
+    if (playerRef.current?.getCurrentTime) {
+      try {
+        const ms = Math.floor(playerRef.current.getCurrentTime() * 1000);
+        if (Number.isFinite(ms) && ms >= 0) {
+          latestTimeMsRef.current = ms;
+          return ms;
+        }
+      } catch {
+        // Fallback to cached timestamp during teardown
+      }
+    }
+    return latestTimeMsRef.current;
+  }, []);
+
+  const seekTo = useCallback((ms, { userInitiated = true } = {}) => {
     const targetMs = Math.max(0, Number(ms) || 0);
+    latestTimeMsRef.current = targetMs;
+    if (userInitiated) {
+      hasInteractedRef.current = true;
+    }
     setCurrentTimeMs(targetMs);
     if (playerRef.current?.seekTo) {
       playerRef.current.seekTo(targetMs / 1000, true);
@@ -150,6 +212,8 @@ export default function useYouTubePlayer({ youtubeVideoId, initialStartMs = 0 })
     currentTimeMs,
     playbackRate,
     playerError,
+    hasInteractedRef,
+    getCurrentTimeMs,
     seekTo,
     play,
     pause,

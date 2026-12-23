@@ -14,3 +14,9 @@ CVE-2026-47884
 # Lý do bỏ qua: Backend chỉ sử dụng REST endpoints thông thường, không sử dụng SSE hay view fragments.
 # Bản vá yêu cầu Spring 7.0.9+ (Spring Boot 4.x).
 CVE-2026-47890
+
+# CVE-2026-47889: Spring Framework sameSite Attribute Dropped in JettyCoreServerHttpResponse
+# Lý do bỏ qua: Ứng dụng Backend chỉ sử dụng Spring MVC với embedded Tomcat (spring-boot-starter-web),
+# hoàn toàn không sử dụng Spring WebFlux, Jetty 12 Core hay ResponseCookie.
+# Bản vá OSS yêu cầu Spring 7.0.9+ (Spring Boot 4.x), không tương thích ngược với Spring Boot 3.5.x.
+CVE-2026-47889

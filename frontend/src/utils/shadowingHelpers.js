@@ -113,6 +113,53 @@ export function getTranscriptSourceLabel(source) {
   }
 }
 
+export const RESUME_MIN_POSITION_MS = 1000;
+const RESUME_COMPLETE_REMAINING_MS = 5000;
+const RESUME_MIN_DURATION_FOR_REMAINING_MS = 10000;
+const RESUME_COMPLETE_RATIO = 0.95;
+
+export function isNearVideoEnd(positionMs, durationSeconds) {
+  const duration = Number(durationSeconds) || 0;
+  if (duration <= 0) {
+    return false;
+  }
+  const durationMs = duration * 1000;
+  const pos = Math.max(0, Number(positionMs) || 0);
+  return (
+    pos >= durationMs * RESUME_COMPLETE_RATIO ||
+    (durationMs > RESUME_MIN_DURATION_FOR_REMAINING_MS &&
+      durationMs - pos <= RESUME_COMPLETE_REMAINING_MS)
+  );
+}
+
+export function normalizeResumePosition(positionMs, durationSeconds, { forceZero = false } = {}) {
+  if (forceZero) {
+    return 0;
+  }
+  const pos = Number(positionMs) || 0;
+  if (pos < 0 || isNearVideoEnd(pos, durationSeconds)) {
+    return 0;
+  }
+  if (pos < RESUME_MIN_POSITION_MS) {
+    return null;
+  }
+  return Math.floor(pos);
+}
+
+export function computeResumeProgress(lastPositionMs, durationSeconds) {
+  const pos = Number(lastPositionMs) || 0;
+  const duration = Number(durationSeconds) || 0;
+  if (pos < RESUME_MIN_POSITION_MS || duration <= 0 || isNearVideoEnd(pos, duration)) {
+    return { shouldShow: false, percent: 0, label: '' };
+  }
+  const percent = Math.min(99, Math.max(1, Math.round((pos / (duration * 1000)) * 100)));
+  return {
+    shouldShow: true,
+    percent,
+    label: `Tiếp tục từ ${formatTimestamp(pos)}`,
+  };
+}
+
 export function getTranslationStatusLabel(status) {
   switch (status) {
     case 'YOUTUBE_SUB':

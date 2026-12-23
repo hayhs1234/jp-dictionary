@@ -1,4 +1,8 @@
 import axiosClient from './api/axiosClient.js';
+import { tokenUtils } from '../utils/token.js';
+
+const API_BASE_URL =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || '/api';
 
 export const shadowingService = {
   async listVideos({ jlptLevel = '', featured, q = '', page = 0, size = 12 } = {}) {
@@ -65,6 +69,30 @@ export const shadowingService = {
       lastPositionMs: Math.max(0, Math.floor(Number(lastPositionMs) || 0)),
     });
     return response?.data ?? response;
+  },
+
+  updateHistoryKeepalive(videoId, lastPositionMs) {
+    if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
+      return Promise.resolve();
+    }
+    const token = tokenUtils.getToken();
+    if (!token) {
+      return Promise.resolve();
+    }
+    const payload = JSON.stringify({
+      lastPositionMs: Math.max(0, Math.floor(Number(lastPositionMs) || 0)),
+    });
+    return window
+      .fetch(`${API_BASE_URL}/shadowing/history/${videoId}`, {
+        method: 'PUT',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: payload,
+      })
+      .catch(() => {});
   },
 
   async listAdminVideos({ page = 0, size = 20 } = {}) {

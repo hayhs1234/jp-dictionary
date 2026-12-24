@@ -336,6 +336,41 @@ jobs:
             sleep 2
           done
 
+          # Verify rotating spoofed X-Forwarded-For headers cannot bypass login_ip (10/60s)
+          for i in $(seq 1 10); do
+            code=$(curl -sS -o /tmp/login_resp.json -w '%{http_code}' \
+              -X POST http://127.0.0.1:18080/api/auth/login \
+              -H 'Content-Type: application/json' \
+              -H "X-Forwarded-For: 203.0.113.${i}" \
+              -d "{\"identifier\":\"smoke_user_${i}\",\"password\":\"WrongPass1\"}")
+            if [ "$code" != "401" ]; then
+              echo "Expected HTTP 401 for smoke login attempt ${i}, got ${code}"
+              cat /tmp/login_resp.json || true
+              docker logs ci-frontend || true
+              docker logs backend || true
+              exit 1
+            fi
+          done
+
+          resp_headers=$(mktemp)
+          code=$(curl -sS -D "$resp_headers" -o /tmp/login_resp.json -w '%{http_code}' \
+            -X POST http://127.0.0.1:18080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -H 'X-Forwarded-For: 203.0.113.11' \
+            -d '{"identifier":"smoke_user_11","password":"WrongPass1"}')
+          if [ "$code" != "429" ] || \
+             ! grep -qi '^retry-after:' "$resp_headers" || \
+             ! grep -q '"success":false' /tmp/login_resp.json; then
+            echo "Expected HTTP 429 with Retry-After on spoofed X-Forwarded-For attempt 11, got ${code}"
+            cat "$resp_headers" || true
+            cat /tmp/login_resp.json || true
+            docker logs ci-frontend || true
+            docker logs backend || true
+            exit 1
+          fi
+          rm -f "$resp_headers" /tmp/login_resp.json
+          echo "Anti-spoofing smoke-test passed: rotating X-Forwarded-For hit HTTP 429 on attempt 11"
+
       - name: Cleanup Smoke-Test Containers
         if: always()
         run: |

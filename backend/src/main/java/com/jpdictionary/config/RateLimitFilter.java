@@ -6,7 +6,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -22,7 +21,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 @Component
-@RequiredArgsConstructor
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final String KANJI_DETAIL_PREFIX = "/dictionary/kanji/";
@@ -30,6 +28,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final RateLimitService rateLimitService;
     private final RateLimitProperties properties;
     private final ObjectMapper objectMapper;
+    private final ClientIpResolver clientIpResolver;
+
+    public RateLimitFilter(
+            RateLimitService rateLimitService,
+            RateLimitProperties properties,
+            ObjectMapper objectMapper
+    ) {
+        this.rateLimitService = rateLimitService;
+        this.properties = properties;
+        this.objectMapper = objectMapper;
+        this.clientIpResolver = new ClientIpResolver(
+                properties.isTrustForwardedHeaders(),
+                properties.getTrustedProxies());
+    }
 
     @Override
     protected void doFilterInternal(
@@ -124,22 +136,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private String resolveClientIp(HttpServletRequest request) {
-        if (properties.isTrustForwardedHeaders()) {
-            String forwarded = request.getHeader("X-Forwarded-For");
-            if (forwarded != null && !forwarded.isBlank()) {
-                int commaIdx = forwarded.indexOf(',');
-                String first = (commaIdx > 0 ? forwarded.substring(0, commaIdx) : forwarded).trim();
-                if (!first.isEmpty()) {
-                    return first;
-                }
-            }
-            String realIp = request.getHeader("X-Real-IP");
-            if (realIp != null && !realIp.isBlank()) {
-                return realIp.trim();
-            }
-        }
-        String remoteAddr = request.getRemoteAddr();
-        return remoteAddr != null && !remoteAddr.isBlank() ? remoteAddr : "unknown";
+        return clientIpResolver.resolveClientIp(request);
     }
 
     private void writeTooManyRequests(HttpServletResponse response, long retryAfterSeconds) throws IOException {

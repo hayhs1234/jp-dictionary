@@ -4,6 +4,7 @@ import com.jpdictionary.auth.config.AuthDemoDataInitializer;
 import com.jpdictionary.auth.repository.UserRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.PropertySource;
@@ -152,6 +153,9 @@ class ProfileSecurityConfigTest {
         assertEquals("prod", backendEnv.get("SPRING_PROFILES_ACTIVE"));
         assertEquals("${RATE_LIMIT_TRUST_FORWARDED_HEADERS:-true}",
                 backendEnv.get("RATE_LIMIT_TRUST_FORWARDED_HEADERS"));
+        assertEquals(
+                "${RATE_LIMIT_TRUSTED_PROXIES:-127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}",
+                backendEnv.get("RATE_LIMIT_TRUSTED_PROXIES"));
         assertTrue(String.valueOf(backendEnv.get("JWT_SECRET")).contains("JWT_SECRET"));
         assertTrue(String.valueOf(backendEnv.get("DB_PASSWORD")).contains("DB_PASSWORD"));
         assertTrue(String.valueOf(backendEnv.get("REDIS_PASSWORD")).contains("REDIS_PASSWORD"));
@@ -199,6 +203,32 @@ class ProfileSecurityConfigTest {
                 "CI must verify backend container reaches Docker healthy state");
         assertTrue(ciYaml.contains("/api/actuator/health"),
                 "CI must smoke-test /api/actuator/health through Nginx reverse proxy");
+        assertTrue(ciYaml.contains("X-Forwarded-For: 203.0.113."),
+                "CI must smoke-test spoofed X-Forwarded-For protection through Nginx");
+    }
+
+    @Test
+    @DisplayName("application.yml binds RATE_LIMIT_TRUSTED_PROXIES default with IPv6 loopback cleanly")
+    void testRateLimitTrustedProxiesYamlBinding() throws IOException {
+        List<PropertySource<?>> sources = yamlLoader.load("application", new ClassPathResource("application.yml"));
+        assertEquals(
+                "${RATE_LIMIT_TRUSTED_PROXIES:127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}",
+                findProperty(sources, "app.rate-limit.trusted-proxies"));
+
+        ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withUserConfiguration(RateLimitPropertiesBindingConfig.class)
+                .withInitializer(ctx -> sources.forEach(src -> ctx.getEnvironment().getPropertySources().addLast(src)));
+
+        runner.run(ctx -> {
+            RateLimitProperties props = ctx.getBean(RateLimitProperties.class);
+            assertEquals(ClientIpResolver.DEFAULT_TRUSTED_PROXIES, props.getTrustedProxies());
+        });
+
+        runner.withPropertyValues("RATE_LIMIT_TRUSTED_PROXIES=127.0.0.1/32,::1/128")
+                .run(ctx -> {
+                    RateLimitProperties props = ctx.getBean(RateLimitProperties.class);
+                    assertEquals(List.of("127.0.0.1/32", "::1/128"), props.getTrustedProxies());
+                });
     }
 
     @Test
@@ -243,6 +273,10 @@ class ProfileSecurityConfigTest {
         Map<String, Object> dependency = asStringMap(dependsOn.get(serviceName));
         assertEquals("service_healthy", dependency.get("condition"),
                 serviceName + " dependency must wait for service_healthy");
+    }
+
+    @EnableConfigurationProperties(RateLimitProperties.class)
+    static class RateLimitPropertiesBindingConfig {
     }
 }
 

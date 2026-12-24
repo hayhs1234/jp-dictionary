@@ -70,7 +70,7 @@
   1. **Biến môi trường bắt buộc của profile `prod`:**
      `backend/Dockerfile` đặt mặc định `ENV SPRING_PROFILES_ACTIVE=prod`. File `backend/src/main/resources/application-prod.yml` yêu cầu các biến không có giá trị fallback như `${DB_HOST}`, `${DB_NAME}`, `${DB_USERNAME}`, `${DB_PASSWORD}`, cùng `JWT_SECRET` (>= 32 bytes) và `REDIS_PASSWORD` (vì `TOKEN_REVOCATION_STORE` và `RATE_LIMIT_STORE` đều mặc định dùng `redis`). Hiện file `.env.example` ở thư mục gốc mới chỉ có biến cho 3 service hạ tầng.
   2. **Rate limit bị gom chung IP khi đứng sau Nginx:**
-     `application.yml` (dòng 108–111) đặt `RATE_LIMIT_TRUST_FORWARDED_HEADERS` mặc định là `false`. Trong `backend/src/main/java/com/jpdictionary/config/RateLimitFilter.java` (dòng 118–135), nếu cờ này là `false`, bộ đếm sẽ lấy `request.getRemoteAddr()` — tức là IP nội bộ của container Nginx (`frontend`), khiến toàn bộ người dùng bị tính chung một hạn mức rate limit.
+     `application.yml` (dòng 121–125) đặt `RATE_LIMIT_TRUST_FORWARDED_HEADERS` mặc định là `false`. Khi chạy sau Nginx trong Docker Compose, cần bật `RATE_LIMIT_TRUST_FORWARDED_HEADERS=true`, đồng thời **ghi đè cứng** cả `X-Real-IP` lẫn `X-Forwarded-For` bằng `$remote_addr` ở Nginx và giới hạn nguồn proxy tin cậy qua `RATE_LIMIT_TRUSTED_PROXIES` (mặc định loopback + dải private RFC1918) để tránh bị giả mạo IP khi bypass rate limit.
   3. **Thiếu `healthcheck` cho `meilisearch`:**
      `mysql` và `redis` trong `docker-compose.yml` đã có `healthcheck`, nhưng `meilisearch` chưa có.
   4. **Biến môi trường `VITE_*` được nhúng lúc build image:**
@@ -107,7 +107,8 @@
        proxy_set_header Host $host;
        proxy_cache_bypass $http_upgrade;
        proxy_set_header X-Real-IP $remote_addr;
-       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       # Ghi đè thay vì $proxy_add_x_forwarded_for vì Nginx đứng ngoài cùng (chống giả mạo X-Forwarded-For)
+       proxy_set_header X-Forwarded-For $remote_addr;
        proxy_set_header X-Forwarded-Proto $scheme;
    }
    ```

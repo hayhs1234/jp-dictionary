@@ -72,6 +72,14 @@
     - `application.yml`, `application-prod.yml`, `application-dev.yml`, `application-test.yml`, `backend/.env.example`
     - Tests: `RateLimitServiceTest.java`, `RateLimitSecurityIntegrationTest.java`, cập nhật `AuthServiceImplTest.java`, `KanjiExternalApiServiceTest.java`, `TranslationServiceImplTest.java`
   - **Kết quả kiểm tra:** `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 228/228 tests pass.
+  - **Cập nhật chống giả mạo `X-Forwarded-For` (2026-12-24):**
+    - **Nguyên nhân:** `frontend/nginx.conf` dùng `$proxy_add_x_forwarded_for` trong khi `RateLimitFilter` ưu tiên đọc IP ngoài cùng bên trái của `X-Forwarded-For`, không kiểm chứng nguồn proxy tin cậy và không validate/chuẩn hóa IP.
+    - **Bản vá 2 lớp:**
+      - `frontend/nginx.conf`: ghi đè `proxy_set_header X-Forwarded-For $remote_addr;` (giữ `X-Real-IP $remote_addr;`) vì Nginx đứng ngoài cùng.
+      - `backend/src/main/java/com/jpdictionary/config/ClientIpResolver.java` *(tạo mới)* + `RateLimitProperties.java` + `RateLimitFilter.java` + `application.yml`: thêm `app.rate-limit.trusted-proxies` (`RATE_LIMIT_TRUSTED_PROXIES`, mặc định loopback + RFC1918, fail-fast khi CIDR sai); chỉ tin header khi `trust-forwarded-headers=true` và `remoteAddr` thuộc `trusted-proxies`; ưu tiên `X-Real-IP` cuối cùng, fallback `X-Forwarded-For` phải→trái (dừng ngay tại token rác); parse literal không gọi DNS, unwrap `::ffff:x.x.x.x` về IPv4 và gom nhóm IPv6 theo `/64`.
+      - `docker-compose.yml`, `.env.example`, `.github/workflows/ci.yml`: truyền `RATE_LIMIT_TRUSTED_PROXIES` và thêm smoke-test xoay vòng `X-Forwarded-For` qua Nginx phải trả `429` ở lần thử thứ 11 (`login_ip` = 10/60s).
+      - Tests: `ClientIpResolverTest.java`, `RateLimitTrustedProxyIntegrationTest.java`, cập nhật `ProfileSecurityConfigTest.java` và `frontend/src/utils/frontendSecurityConfig.test.js`.
+    - **Kết quả kiểm tra:** Backend `.\mvnw.cmd checkstyle:check test` → 0 Checkstyle violations, 306/306 tests pass; Frontend `npm test` (101/101 pass), `npm run lint` (0 warnings/errors), `npm run build` thành công; `docker compose config -q` → OK.
 
 - [x] **P1.2 — Khắc phục Race Condition khi kiểm tra & đếm số lần sai OTP**
   - **Vấn đề:** `RegistrationServiceImpl.verifyOtpAndCreateUser` đọc `PendingRegistration` và tăng `attemptCount` không có khóa ghi DB, khiến nhiều request gửi đồng thời có thể vượt quá giới hạn `maxAttempts = 5`.

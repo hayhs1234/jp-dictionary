@@ -7,6 +7,9 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @Component
 @ConfigurationProperties(prefix = "app.rate-limit")
 @Getter
@@ -16,6 +19,7 @@ public class RateLimitProperties {
     private boolean enabled = true;
     private String store = "redis";
     private boolean trustForwardedHeaders = false;
+    private List<String> trustedProxies = new ArrayList<>(ClientIpResolver.DEFAULT_TRUSTED_PROXIES);
     private String keyPrefix = "rate_limit:";
     private long memoryMaxEntries = 50_000L;
 

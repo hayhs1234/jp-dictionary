@@ -110,8 +110,9 @@ describe('Frontend & Nginx Security Configuration (P2.4)', () => {
     assert.match(apiBlock, /^\s*proxy_set_header\s+X-Real-IP\s+\$remote_addr;\s*$/m);
     assert.match(
       apiBlock,
-      /^\s*proxy_set_header\s+X-Forwarded-For\s+\$proxy_add_x_forwarded_for;\s*$/m
+      /^\s*proxy_set_header\s+X-Forwarded-For\s+\$remote_addr;\s*$/m
     );
+    assert.equal(/\$proxy_add_x_forwarded_for/.test(apiBlock), false);
     assert.match(apiBlock, /^\s*proxy_set_header\s+X-Forwarded-Proto\s+\$scheme;\s*$/m);
   });
 

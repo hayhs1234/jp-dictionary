@@ -20,3 +20,18 @@ CVE-2026-47890
 # hoàn toàn không sử dụng Spring WebFlux, Jetty 12 Core hay ResponseCookie.
 # Bản vá OSS yêu cầu Spring 7.0.9+ (Spring Boot 4.x), không tương thích ngược với Spring Boot 3.5.x.
 CVE-2026-47889
+
+# CVE-2026-59282: Spring Framework DoS via unbounded list growth in data binding (spring-beans)
+# Lý do bỏ qua: Chỉ xảy ra khi DataBinder/BeanWrapper/DirectFieldAccessor bind nested property path
+# vào List tự cấp phát phần tử trong .get() (như AutoPopulatingList). Codebase backend không sử dụng
+# AutoPopulatingList, WebDataBinder, @InitBinder, @ModelAttribute hay custom List subclass;
+# các DTO có trường List được bind qua @RequestBody (JSON).
+# Bản vá trên 6.2.x (6.2.20) chỉ có trên kênh thương mại Spring Enterprise; bản vá OSS yêu cầu Spring 7.0.9+ (Spring Boot 4.x).
+CVE-2026-59282
+
+# CVE-2026-59313: Spring MVC SSE stream corruption via CRLF injection (spring-webmvc)
+# Lý do bỏ qua: Chỉ xảy ra khi dùng functional web framework (RouterFunction, ServerResponse.sse())
+# để stream Server-Sent Events (SSE) dạng plain text chứa dữ liệu do kẻ tấn công kiểm soát.
+# Backend là Pure REST API (@RestController), không dùng RouterFunction, ServerResponse.sse(), SseEmitter hay text/event-stream.
+# Bản vá trên 6.2.x (6.2.20) chỉ có trên kênh thương mại Spring Enterprise; bản vá OSS yêu cầu Spring 7.0.9+ (Spring Boot 4.x).
+CVE-2026-59313

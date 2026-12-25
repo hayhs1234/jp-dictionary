@@ -12,6 +12,7 @@ export default function SegmentAnalysisPanel({
   showRomaji,
   selectedToken,
   onSelectToken,
+  onRetry,
 }) {
   const [showPosList, setShowPosList] = useState(false);
 
@@ -30,8 +31,21 @@ export default function SegmentAnalysisPanel({
 
   if (error) {
     return (
-      <div className="mt-2 p-3 rounded-xl bg-error-container/50 border border-error/30 text-body-sm text-on-error-container">
-        {error}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="mt-2 p-3 rounded-xl bg-error-container/50 border border-error/30 text-body-sm text-on-error-container flex flex-wrap items-center justify-between gap-2"
+      >
+        <span className="min-w-0 flex-1">{error}</span>
+        {typeof onRetry === 'function' && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-lowest border border-error/30 text-error hover:bg-error-container/60 text-label-sm font-semibold transition-colors cursor-pointer"
+          >
+            <Icon name="refresh" className="text-base" />
+            <span>Thử lại</span>
+          </button>
+        )}
       </div>
     );
   }

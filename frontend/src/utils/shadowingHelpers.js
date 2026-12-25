@@ -171,3 +171,22 @@ export function getTranslationStatusLabel(status) {
   }
 }
 
+export function shouldFetchSegmentAnalysis(
+  segmentId,
+  { loadedIds, inFlightIds, failedIds, force = false } = {}
+) {
+  if (segmentId === null || segmentId === undefined || segmentId === '') {
+    return false;
+  }
+  if (inFlightIds?.has(segmentId)) {
+    return false;
+  }
+  if (force) {
+    return true;
+  }
+  if (loadedIds?.has(segmentId) || failedIds?.has(segmentId)) {
+    return false;
+  }
+  return true;
+}
+

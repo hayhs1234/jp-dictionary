@@ -8,6 +8,7 @@ import {
   isNearVideoEnd,
   normalizeResumePosition,
   computeResumeProgress,
+  shouldFetchSegmentAnalysis,
 } from './shadowingHelpers.js';
 
 test('extractYouTubeId parses supported YouTube formats and rejects invalid hosts', () => {
@@ -76,5 +77,42 @@ test('computeResumeProgress returns progress metadata only for active mid-video 
   assert.equal(mid.shouldShow, true);
   assert.equal(mid.percent, 50);
   assert.equal(mid.label, 'Tiếp tục từ 01:05');
+});
+
+test('shouldFetchSegmentAnalysis guards empty, loaded, failed, and in-flight segments', () => {
+  assert.equal(shouldFetchSegmentAnalysis(null), false);
+  assert.equal(shouldFetchSegmentAnalysis(undefined), false);
+  assert.equal(shouldFetchSegmentAnalysis(''), false);
+  assert.equal(shouldFetchSegmentAnalysis(0), true);
+  assert.equal(shouldFetchSegmentAnalysis(10), true);
+
+  const loadedIds = new Set([1]);
+  const failedIds = new Set([2]);
+  const inFlightIds = new Set([3]);
+
+  assert.equal(
+    shouldFetchSegmentAnalysis(1, { loadedIds, inFlightIds, failedIds }),
+    false
+  );
+  assert.equal(
+    shouldFetchSegmentAnalysis(2, { loadedIds, inFlightIds, failedIds }),
+    false
+  );
+  assert.equal(
+    shouldFetchSegmentAnalysis(2, { loadedIds, inFlightIds, failedIds, force: true }),
+    true
+  );
+  assert.equal(
+    shouldFetchSegmentAnalysis(3, { loadedIds, inFlightIds, failedIds }),
+    false
+  );
+  assert.equal(
+    shouldFetchSegmentAnalysis(3, { loadedIds, inFlightIds, failedIds, force: true }),
+    false
+  );
+  assert.equal(
+    shouldFetchSegmentAnalysis(4, { loadedIds, inFlightIds, failedIds }),
+    true
+  );
 });
 

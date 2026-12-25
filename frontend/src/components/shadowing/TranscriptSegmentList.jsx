@@ -13,12 +13,13 @@ export default function TranscriptSegmentList({
   transcriptSource,
   expandedSegmentId,
   analysisBySegmentId,
-  analysisLoadingId,
+  analysisLoadingBySegmentId,
   analysisErrorBySegmentId,
   selectedToken,
   onSelectToken,
   onSeekSegment,
   onToggleAnalysis,
+  onRetryAnalysis,
 }) {
   const activeRef = useRef(null);
 
@@ -139,12 +140,13 @@ export default function TranscriptSegmentList({
               {isExpanded && (
                 <SegmentAnalysisPanel
                   analysis={analysis}
-                  isLoading={analysisLoadingId === segment.id}
+                  isLoading={Boolean(analysisLoadingBySegmentId?.[segment.id])}
                   error={analysisErrorBySegmentId[segment.id]}
                   showFurigana={showFurigana}
                   showRomaji={showRomaji}
                   selectedToken={selectedToken}
                   onSelectToken={onSelectToken}
+                  onRetry={onRetryAnalysis ? () => onRetryAnalysis(segment) : undefined}
                 />
               )}
             </div>

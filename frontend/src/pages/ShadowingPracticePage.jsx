@@ -16,6 +16,7 @@ import {
   formatTimestamp,
   getTranscriptSourceLabel,
   normalizeResumePosition,
+  shouldFetchSegmentAnalysis,
 } from '../utils/shadowingHelpers.js';
 
 export default function ShadowingPracticePage() {
@@ -38,7 +39,7 @@ export default function ShadowingPracticePage() {
 
   const [expandedSegmentId, setExpandedSegmentId] = useState(null);
   const [analysisBySegmentId, setAnalysisBySegmentId] = useState({});
-  const [analysisLoadingId, setAnalysisLoadingId] = useState(null);
+  const [analysisLoadingBySegmentId, setAnalysisLoadingBySegmentId] = useState({});
   const [analysisErrorBySegmentId, setAnalysisErrorBySegmentId] = useState({});
   const [selectedToken, setSelectedToken] = useState(null);
   const [initialStartMs, setInitialStartMs] = useState(0);
@@ -49,6 +50,10 @@ export default function ShadowingPracticePage() {
   const videoRef = useRef(null);
   const isAuthenticatedRef = useRef(isAuthenticated);
   const flushedOnNavRef = useRef(false);
+  const loadedSegmentIdsRef = useRef(new Set());
+  const inFlightSegmentIdsRef = useRef(new Set());
+  const failedSegmentIdsRef = useRef(new Set());
+  const videoEpochRef = useRef(0);
 
   useEffect(() => {
     videoRef.current = video;
@@ -90,6 +95,18 @@ export default function ShadowingPracticePage() {
   useEffect(() => {
     let active = true;
     flushedOnNavRef.current = false;
+    videoEpochRef.current += 1;
+    loadedSegmentIdsRef.current.clear();
+    inFlightSegmentIdsRef.current.clear();
+    failedSegmentIdsRef.current.clear();
+    videoRef.current = null;
+    setVideo(null);
+    setSegments([]);
+    setExpandedSegmentId(null);
+    setAnalysisBySegmentId({});
+    setAnalysisLoadingBySegmentId({});
+    setAnalysisErrorBySegmentId({});
+    setSelectedToken(null);
     setLoading(true);
     setErrorMsg('');
     setResumedFromMs(0);
@@ -126,6 +143,8 @@ export default function ShadowingPracticePage() {
       });
     return () => {
       active = false;
+      videoEpochRef.current += 1;
+      inFlightSegmentIdsRef.current.clear();
     };
   }, [videoId]);
 
@@ -208,33 +227,105 @@ export default function ShadowingPracticePage() {
   );
 
   const ensureSegmentAnalysis = useCallback(
-    async (segment) => {
-      if (!segment || analysisBySegmentId[segment.id]) {
+    async (segment, { force = false } = {}) => {
+      const segmentId = segment?.id;
+      if (
+        !shouldFetchSegmentAnalysis(segmentId, {
+          loadedIds: loadedSegmentIdsRef.current,
+          inFlightIds: inFlightSegmentIdsRef.current,
+          failedIds: failedSegmentIdsRef.current,
+          force,
+        })
+      ) {
         return;
       }
-      setAnalysisLoadingId(segment.id);
-      setAnalysisErrorBySegmentId((prev) => ({ ...prev, [segment.id]: '' }));
+
+      const requestEpoch = videoEpochRef.current;
+      inFlightSegmentIdsRef.current.add(segmentId);
+      failedSegmentIdsRef.current.delete(segmentId);
+      setAnalysisLoadingBySegmentId((prev) => ({ ...prev, [segmentId]: true }));
+      setAnalysisErrorBySegmentId((prev) => {
+        if (!prev[segmentId]) {
+          return prev;
+        }
+        const next = { ...prev };
+        delete next[segmentId];
+        return next;
+      });
+
       try {
-        const data = await shadowingService.analyzeSegment(videoId, segment.id);
-        setAnalysisBySegmentId((prev) => ({ ...prev, [segment.id]: data }));
+        const data = await shadowingService.analyzeSegment(videoId, segmentId);
+        if (requestEpoch !== videoEpochRef.current) {
+          return;
+        }
+        if (data == null) {
+          throw new Error('Không nhận được dữ liệu phân tích câu.');
+        }
+        loadedSegmentIdsRef.current.add(segmentId);
+        failedSegmentIdsRef.current.delete(segmentId);
+        setAnalysisBySegmentId((prev) => ({ ...prev, [segmentId]: data }));
       } catch (err) {
+        if (requestEpoch !== videoEpochRef.current) {
+          return;
+        }
+        failedSegmentIdsRef.current.add(segmentId);
         setAnalysisErrorBySegmentId((prev) => ({
           ...prev,
-          [segment.id]: extractShadowingError(err).message,
+          [segmentId]: extractShadowingError(err).message,
         }));
       } finally {
-        setAnalysisLoadingId(null);
+        if (requestEpoch === videoEpochRef.current) {
+          inFlightSegmentIdsRef.current.delete(segmentId);
+          setAnalysisLoadingBySegmentId((prev) => {
+            if (!prev[segmentId]) {
+              return prev;
+            }
+            const next = { ...prev };
+            delete next[segmentId];
+            return next;
+          });
+        }
       }
     },
-    [analysisBySegmentId, videoId]
+    [videoId]
   );
 
-  // Lazy-fetch analysis for active segment when Furigana or Romaji is turned on
+  const handleRetryAnalysis = useCallback(
+    (segment) => {
+      ensureSegmentAnalysis(segment, { force: true });
+    },
+    [ensureSegmentAnalysis]
+  );
+
+  const loadedVideoId = video?.id ?? null;
+
+  // Lazy-fetch analysis for active segment when Japanese subtitles + Furigana/Romaji are visible
   useEffect(() => {
-    if ((showFurigana || showRomaji) && activeIndex >= 0 && segments[activeIndex]) {
-      ensureSegmentAnalysis(segments[activeIndex]);
+    if (
+      loading ||
+      loadedVideoId === null ||
+      String(loadedVideoId) !== String(videoId) ||
+      !showJapanese ||
+      (!showFurigana && !showRomaji) ||
+      activeIndex < 0
+    ) {
+      return;
     }
-  }, [showFurigana, showRomaji, activeIndex, segments, ensureSegmentAnalysis]);
+    const activeSegment = segments[activeIndex];
+    if (activeSegment) {
+      ensureSegmentAnalysis(activeSegment);
+    }
+  }, [
+    loading,
+    loadedVideoId,
+    videoId,
+    showJapanese,
+    showFurigana,
+    showRomaji,
+    activeIndex,
+    segments,
+    ensureSegmentAnalysis,
+  ]);
 
   const handleToggleTranslation = useCallback(async () => {
     setTranslateError('');
@@ -480,12 +571,13 @@ export default function ShadowingPracticePage() {
             transcriptSource={video.transcriptSource}
             expandedSegmentId={expandedSegmentId}
             analysisBySegmentId={analysisBySegmentId}
-            analysisLoadingId={analysisLoadingId}
+            analysisLoadingBySegmentId={analysisLoadingBySegmentId}
             analysisErrorBySegmentId={analysisErrorBySegmentId}
             selectedToken={selectedToken}
             onSelectToken={setSelectedToken}
             onSeekSegment={handleSeekSegment}
             onToggleAnalysis={handleToggleAnalysis}
+            onRetryAnalysis={handleRetryAnalysis}
           />
         </div>
       </div>

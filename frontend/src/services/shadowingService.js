@@ -114,13 +114,22 @@ export const shadowingService = {
 };
 
 export function extractShadowingError(error) {
-  const payload = error?.response?.data;
+  const status = error?.response?.status || 0;
+  const rawPayload = error?.response?.data;
+  const payload = rawPayload && typeof rawPayload === 'object' ? rawPayload : null;
   const errorCode = payload?.data?.errorCode || null;
+  let fallbackMessage = '';
+  if (status === 413) {
+    fallbackMessage = 'Dung lượng file phụ đề vượt quá giới hạn 2 MB.';
+  } else if (status === 504) {
+    fallbackMessage = 'Yêu cầu xử lý quá lâu và đã hết thời gian chờ (504). Vui lòng thử lại sau.';
+  }
   const message =
     payload?.message ||
+    fallbackMessage ||
     error?.message ||
     'Đã xảy ra lỗi khi xử lý video shadowing.';
-  return { errorCode, message, status: error?.response?.status || 0 };
+  return { errorCode, message, status };
 }
 
 export default shadowingService;

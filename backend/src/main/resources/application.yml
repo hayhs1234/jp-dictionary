@@ -1,6 +1,10 @@
 spring:
   application:
     name: jp-dictionary-backend
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 3MB
   cache:
     type: ${CACHE_TYPE:caffeine}
   data:

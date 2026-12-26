@@ -25,6 +25,7 @@ import com.jpdictionary.shadowing.provider.TranscriptProvider.TranscriptResult;
 import com.jpdictionary.shadowing.repository.ShadowingSegmentRepository;
 import com.jpdictionary.shadowing.repository.ShadowingVideoRepository;
 import com.jpdictionary.shadowing.repository.UserShadowingHistoryRepository;
+import com.jpdictionary.shadowing.repository.VisibleHistoryRow;
 import com.jpdictionary.shadowing.service.ShadowingAnalysisService;
 import com.jpdictionary.shadowing.service.ShadowingService;
 import lombok.RequiredArgsConstructor;
@@ -41,11 +42,8 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -219,22 +217,11 @@ public class ShadowingServiceImpl implements ShadowingService {
     public ShadowingVideoPageDto listUserHistory(String userIdentifier, int page, int size) {
         Long userId = resolveRequiredUserId(userIdentifier);
         Pageable pageable = PageRequest.of(Math.max(0, page), clampPageSize(size));
-        Page<UserShadowingHistory> historyPage =
-                historyRepository.findByUserIdOrderByLastPracticedAtDesc(userId, pageable);
-        List<Long> videoIds = historyPage.getContent().stream()
-                .map(UserShadowingHistory::getVideoId)
+        Page<VisibleHistoryRow> historyPage =
+                historyRepository.findVisibleHistoryByUserId(userId, pageable);
+        List<ShadowingVideoSummaryDto> items = historyPage.getContent().stream()
+                .map(row -> toSummaryDto(row.video(), row.history()))
                 .toList();
-        Map<Long, ShadowingVideo> videoMap = videoRepository.findAllById(videoIds).stream()
-                .filter(v -> !v.isHidden())
-                .collect(Collectors.toMap(ShadowingVideo::getId, Function.identity()));
-
-        List<ShadowingVideoSummaryDto> items = new ArrayList<>();
-        for (UserShadowingHistory entry : historyPage.getContent()) {
-            ShadowingVideo video = videoMap.get(entry.getVideoId());
-            if (video != null) {
-                items.add(toSummaryDto(video, entry));
-            }
-        }
         return ShadowingVideoPageDto.builder()
                 .items(items)
                 .page(historyPage.getNumber())
@@ -348,7 +335,8 @@ public class ShadowingServiceImpl implements ShadowingService {
             throw new BadRequestException("Vui lòng chọn file phụ đề .srt hoặc .vtt.");
         }
         if (file.getSize() > properties.getMaxUploadBytes()) {
-            throw new BadRequestException("File phụ đề vượt quá giới hạn 2 MB.");
+            throw new BadRequestException(
+                    "File phụ đề vượt quá giới hạn " + formatUploadLimit(properties.getMaxUploadBytes()) + ".");
         }
         String name = file.getOriginalFilename() == null
                 ? ""
@@ -361,6 +349,17 @@ public class ShadowingServiceImpl implements ShadowingService {
         } catch (IOException ex) {
             throw new BadRequestException("Không đọc được nội dung file phụ đề.");
         }
+    }
+
+    private String formatUploadLimit(long maxBytes) {
+        long bytesPerMb = 1_048_576L;
+        if (maxBytes >= bytesPerMb && maxBytes % bytesPerMb == 0) {
+            return (maxBytes / bytesPerMb) + " MB";
+        }
+        if (maxBytes >= bytesPerMb) {
+            return String.format(Locale.ROOT, "%.1f MB", maxBytes / (double) bytesPerMb);
+        }
+        return maxBytes + " bytes";
     }
 
     private String resolveUploadedTitle(String requestTitle, String existingTitle, String youtubeVideoId) {

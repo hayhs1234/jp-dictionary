@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -39,6 +40,20 @@ class GlobalExceptionHandlerTest {
         assertNotNull(response.getBody());
         assertFalse(response.getBody().isSuccess());
         assertEquals("Xác thực thất bại", response.getBody().getMessage());
+    }
+
+    @Test
+    void shouldReturnPayloadTooLargeOnMaxUploadSizeExceeded() {
+        MaxUploadSizeExceededException ex = new MaxUploadSizeExceededException(2_097_152L);
+
+        ResponseEntity<ApiResponse<Void>> response = handler.handleMaxUploadSizeExceededException(ex);
+
+        assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertFalse(response.getBody().isSuccess());
+        assertEquals(
+                "Dung lượng file hoặc dữ liệu tải lên vượt quá giới hạn cho phép.",
+                response.getBody().getMessage());
     }
 }
 

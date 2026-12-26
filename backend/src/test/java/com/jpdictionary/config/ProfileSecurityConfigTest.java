@@ -4,12 +4,14 @@ import com.jpdictionary.auth.config.AuthDemoDataInitializer;
 import com.jpdictionary.auth.repository.UserRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.web.servlet.MultipartProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.util.unit.DataSize;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;
@@ -208,6 +210,27 @@ class ProfileSecurityConfigTest {
     }
 
     @Test
+    @DisplayName("application.yml configures multipart limits matching shadowing max-upload-bytes")
+    void testMultipartUploadLimitsMatchShadowingConfig() throws IOException {
+        List<PropertySource<?>> sources = yamlLoader.load("application", new ClassPathResource("application.yml"));
+        assertEquals("2MB", findProperty(sources, "spring.servlet.multipart.max-file-size"));
+        assertEquals("3MB", findProperty(sources, "spring.servlet.multipart.max-request-size"));
+
+        ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withUserConfiguration(MultipartPropertiesBindingConfig.class)
+                .withInitializer(ctx -> sources.forEach(src -> ctx.getEnvironment().getPropertySources().addLast(src)));
+
+        runner.run(ctx -> {
+            MultipartProperties props = ctx.getBean(MultipartProperties.class);
+            long shadowingLimit = ctx.getEnvironment().getProperty(
+                    "app.shadowing.max-upload-bytes", Long.class, 0L);
+            assertEquals(DataSize.ofMegabytes(2), props.getMaxFileSize());
+            assertEquals(DataSize.ofMegabytes(3), props.getMaxRequestSize());
+            assertEquals(shadowingLimit, props.getMaxFileSize().toBytes());
+        });
+    }
+
+    @Test
     @DisplayName("application.yml binds RATE_LIMIT_TRUSTED_PROXIES default with IPv6 loopback cleanly")
     void testRateLimitTrustedProxiesYamlBinding() throws IOException {
         List<PropertySource<?>> sources = yamlLoader.load("application", new ClassPathResource("application.yml"));
@@ -277,6 +300,10 @@ class ProfileSecurityConfigTest {
 
     @EnableConfigurationProperties(RateLimitProperties.class)
     static class RateLimitPropertiesBindingConfig {
+    }
+
+    @EnableConfigurationProperties(MultipartProperties.class)
+    static class MultipartPropertiesBindingConfig {
     }
 }
 

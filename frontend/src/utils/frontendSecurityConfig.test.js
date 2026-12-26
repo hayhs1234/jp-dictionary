@@ -100,20 +100,47 @@ describe('Frontend & Nginx Security Configuration (P2.4)', () => {
 
   test('nginx.conf proxies /api/ to backend without stripping /api prefix', () => {
     const nginxConf = fs.readFileSync(path.join(frontendRoot, 'nginx.conf'), 'utf8');
+    const assertSecureProxyBlock = (block, label) => {
+      assert.match(block, /^\s*proxy_pass\s+http:\/\/backend:8080;\s*$/m, label);
+      assert.equal(/proxy_pass\s+http:\/\/backend:8080\/;/.test(block), false, label);
+      assert.match(block, /^\s*proxy_set_header\s+Host\s+\$host;\s*$/m, label);
+      assert.match(block, /^\s*proxy_set_header\s+X-Real-IP\s+\$remote_addr;\s*$/m, label);
+      assert.match(
+        block,
+        /^\s*proxy_set_header\s+X-Forwarded-For\s+\$remote_addr;\s*$/m,
+        label
+      );
+      assert.equal(/\$proxy_add_x_forwarded_for/.test(block), false, label);
+      assert.match(block, /^\s*proxy_set_header\s+X-Forwarded-Proto\s+\$scheme;\s*$/m, label);
+      assert.equal(/^\s*add_header\s+/m.test(block), false, `${label} must not override add_header`);
+    };
+
+    const uploadLocationMatch = nginxConf.match(
+      /location\s+=\s+\/api\/shadowing\/videos\/import-file\s*\{([\s\S]*?)\n\s*\}/
+    );
+    assert.ok(uploadLocationMatch, 'Expected exact location block for subtitle upload');
+    assertSecureProxyBlock(uploadLocationMatch[1], 'upload location');
+    assert.match(uploadLocationMatch[1], /^\s*client_max_body_size\s+3m;\s*$/m);
+
+    const longRunningLocationMatch = nginxConf.match(
+      /location\s+~\s+\^\/api\/shadowing\/videos\/\(\?:import\|\[0-9\]\+\/translate\)\$\s*\{([\s\S]*?)\n\s*\}/
+    );
+    assert.ok(
+      longRunningLocationMatch,
+      'Expected regex location block for shadowing import/translate'
+    );
+    assertSecureProxyBlock(longRunningLocationMatch[1], 'long-running location');
+    assert.match(longRunningLocationMatch[1], /^\s*proxy_read_timeout\s+180s;\s*$/m);
+    assert.match(longRunningLocationMatch[1], /^\s*proxy_send_timeout\s+180s;\s*$/m);
+    assert.equal(/client_max_body_size/.test(longRunningLocationMatch[1]), false);
+
     const apiLocationMatch = nginxConf.match(/location\s+\/api\/\s*\{([\s\S]*?)\n\s*\}/);
     assert.ok(apiLocationMatch, 'Expected location /api/ block in nginx.conf');
 
     const apiBlock = apiLocationMatch[1];
-    assert.match(apiBlock, /^\s*proxy_pass\s+http:\/\/backend:8080;\s*$/m);
-    assert.equal(/proxy_pass\s+http:\/\/backend:8080\/;/.test(apiBlock), false);
-    assert.match(apiBlock, /^\s*proxy_set_header\s+Host\s+\$host;\s*$/m);
-    assert.match(apiBlock, /^\s*proxy_set_header\s+X-Real-IP\s+\$remote_addr;\s*$/m);
-    assert.match(
-      apiBlock,
-      /^\s*proxy_set_header\s+X-Forwarded-For\s+\$remote_addr;\s*$/m
-    );
-    assert.equal(/\$proxy_add_x_forwarded_for/.test(apiBlock), false);
-    assert.match(apiBlock, /^\s*proxy_set_header\s+X-Forwarded-Proto\s+\$scheme;\s*$/m);
+    assertSecureProxyBlock(apiBlock, 'default /api/ location');
+    assert.equal(/client_max_body_size/.test(apiBlock), false);
+    assert.equal(/proxy_read_timeout/.test(apiBlock), false);
   });
 
   test('.gitignore excludes .env and .env.* files while preserving .env.example (P3.2)', () => {

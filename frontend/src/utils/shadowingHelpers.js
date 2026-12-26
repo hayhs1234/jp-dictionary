@@ -190,3 +190,23 @@ export function shouldFetchSegmentAnalysis(
   return true;
 }
 
+export const MAX_SUBTITLE_FILE_BYTES = 2 * 1024 * 1024;
+const SUBTITLE_EXTENSION_REGEX = /\.(srt|vtt)$/i;
+
+export function validateSubtitleFile(file) {
+  if (!file) {
+    return { valid: false, error: 'Vui lòng chọn file phụ đề .srt hoặc .vtt.' };
+  }
+  const name = typeof file.name === 'string' ? file.name.trim() : '';
+  if (!SUBTITLE_EXTENSION_REGEX.test(name)) {
+    return { valid: false, error: 'Chỉ hỗ trợ file phụ đề định dạng .srt hoặc .vtt.' };
+  }
+  if (!file.size || file.size <= 0) {
+    return { valid: false, error: 'File phụ đề rỗng.' };
+  }
+  if (file.size > MAX_SUBTITLE_FILE_BYTES) {
+    return { valid: false, error: 'File phụ đề vượt quá giới hạn 2 MB.' };
+  }
+  return { valid: true, error: null };
+}
+

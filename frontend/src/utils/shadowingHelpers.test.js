@@ -9,6 +9,8 @@ import {
   normalizeResumePosition,
   computeResumeProgress,
   shouldFetchSegmentAnalysis,
+  MAX_SUBTITLE_FILE_BYTES,
+  validateSubtitleFile,
 } from './shadowingHelpers.js';
 
 test('extractYouTubeId parses supported YouTube formats and rejects invalid hosts', () => {
@@ -114,5 +116,58 @@ test('shouldFetchSegmentAnalysis guards empty, loaded, failed, and in-flight seg
     shouldFetchSegmentAnalysis(4, { loadedIds, inFlightIds, failedIds }),
     true
   );
+});
+
+test('validateSubtitleFile enforces presence, extension, non-empty, and 2 MiB limit', () => {
+  assert.equal(MAX_SUBTITLE_FILE_BYTES, 2 * 1024 * 1024);
+
+  assert.deepEqual(validateSubtitleFile(null), {
+    valid: false,
+    error: 'Vui lòng chọn file phụ đề .srt hoặc .vtt.',
+  });
+  assert.deepEqual(validateSubtitleFile(undefined), {
+    valid: false,
+    error: 'Vui lòng chọn file phụ đề .srt hoặc .vtt.',
+  });
+  assert.deepEqual(validateSubtitleFile({ name: 'lesson.txt', size: 120 }), {
+    valid: false,
+    error: 'Chỉ hỗ trợ file phụ đề định dạng .srt hoặc .vtt.',
+  });
+  assert.deepEqual(validateSubtitleFile({ name: 'sub.ass', size: 120 }), {
+    valid: false,
+    error: 'Chỉ hỗ trợ file phụ đề định dạng .srt hoặc .vtt.',
+  });
+  assert.deepEqual(validateSubtitleFile({ name: 'noext', size: 120 }), {
+    valid: false,
+    error: 'Chỉ hỗ trợ file phụ đề định dạng .srt hoặc .vtt.',
+  });
+  assert.deepEqual(validateSubtitleFile({ name: 'empty.srt', size: 0 }), {
+    valid: false,
+    error: 'File phụ đề rỗng.',
+  });
+  assert.deepEqual(
+    validateSubtitleFile({ name: 'oversized.vtt', size: MAX_SUBTITLE_FILE_BYTES + 1 }),
+    {
+      valid: false,
+      error: 'File phụ đề vượt quá giới hạn 2 MB.',
+    }
+  );
+
+  assert.deepEqual(validateSubtitleFile({ name: 'lesson.srt', size: 1024 }), {
+    valid: true,
+    error: null,
+  });
+  assert.deepEqual(validateSubtitleFile({ name: 'lesson.vtt', size: MAX_SUBTITLE_FILE_BYTES }), {
+    valid: true,
+    error: null,
+  });
+  assert.deepEqual(validateSubtitleFile({ name: 'LESSON.SRT', size: MAX_SUBTITLE_FILE_BYTES }), {
+    valid: true,
+    error: null,
+  });
+  assert.deepEqual(validateSubtitleFile({ name: 'CAPTION.VTT', size: 1 }), {
+    valid: true,
+    error: null,
+  });
 });
 

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import Icon from '../common/Icon.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import shadowingService, { extractShadowingError } from '../../services/shadowingService.js';
-import { extractYouTubeId } from '../../utils/shadowingHelpers.js';
+import { extractYouTubeId, validateSubtitleFile } from '../../utils/shadowingHelpers.js';
 
 export default function VideoImportForm({ onImported }) {
   const { isAuthenticated } = useAuth();
@@ -48,10 +48,28 @@ export default function VideoImportForm({ onImported }) {
     }
   };
 
+  const handleSubtitleFileChange = (event) => {
+    const file = event.target.files?.[0] || null;
+    if (!file) {
+      setSubtitleFile(null);
+      return;
+    }
+    const validation = validateSubtitleFile(file);
+    if (!validation.valid) {
+      setSubtitleFile(null);
+      event.target.value = '';
+      setErrorInfo({ message: validation.error });
+      return;
+    }
+    setSubtitleFile(file);
+    setErrorInfo(null);
+  };
+
   const handleUploadSubmit = async (event) => {
     event.preventDefault();
-    if (!subtitleFile) {
-      setErrorInfo({ message: 'Vui lòng chọn file phụ đề .srt hoặc .vtt.' });
+    const validation = validateSubtitleFile(subtitleFile);
+    if (!validation.valid) {
+      setErrorInfo({ message: validation.error });
       return;
     }
     setErrorInfo(null);
@@ -168,10 +186,13 @@ export default function VideoImportForm({ onImported }) {
             <input
               type="file"
               accept=".srt,.vtt"
-              onChange={(e) => setSubtitleFile(e.target.files?.[0] || null)}
+              onChange={handleSubtitleFileChange}
               className="text-body-sm text-on-surface-variant file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-primary-fixed file:text-primary file:font-semibold"
             />
           </div>
+          <p className="text-label-sm text-outline">
+            Định dạng hỗ trợ: .srt, .vtt — tối đa 2 MB.
+          </p>
           <div className="flex justify-end">
             <button
               type="submit"

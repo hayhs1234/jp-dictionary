@@ -6,6 +6,7 @@ import com.jpdictionary.common.exception.BadRequestException;
 import com.jpdictionary.shadowing.config.ShadowingProperties;
 import com.jpdictionary.shadowing.dto.AdminUpdateShadowingVideoRequest;
 import com.jpdictionary.shadowing.dto.ShadowingVideoDetailDto;
+import com.jpdictionary.shadowing.dto.ShadowingVideoPageDto;
 import com.jpdictionary.shadowing.dto.TranslateVideoResponseDto;
 import com.jpdictionary.shadowing.entity.ShadowingSegment;
 import com.jpdictionary.shadowing.entity.ShadowingVideo;
@@ -18,14 +19,19 @@ import com.jpdictionary.shadowing.provider.TranscriptProvider.TranscriptResult;
 import com.jpdictionary.shadowing.repository.ShadowingSegmentRepository;
 import com.jpdictionary.shadowing.repository.ShadowingVideoRepository;
 import com.jpdictionary.shadowing.repository.UserShadowingHistoryRepository;
+import com.jpdictionary.shadowing.repository.VisibleHistoryRow;
 import com.jpdictionary.shadowing.service.ShadowingAnalysisService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.mock.web.MockMultipartFile;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -33,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -135,6 +142,57 @@ class ShadowingServiceImplTest {
 
         ShadowingVideoDetailDto dto = service.importFromSubtitleFile(
                 "https://youtu.be/abcdefghijk", "Upload Test", goodFile, "learner");
+
+        assertThat(dto.getTranscriptSource()).isEqualTo("USER_UPLOAD");
+        assertThat(dto.getSegments()).hasSize(1);
+    }
+
+    @Test
+    void rejectsSubtitleFileExceedingDefaultAndCustomUploadLimits() {
+        byte[] overDefault = new byte[2_097_152 + 1];
+        MockMultipartFile oversizedDefault = new MockMultipartFile(
+                "file", "too-big.srt", "text/plain", overDefault);
+        assertThatThrownBy(() -> service.importFromSubtitleFile(
+                "https://youtu.be/abcdefghijk", "Too Big", oversizedDefault, "learner"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("2 MB");
+
+        ShadowingProperties customProps = new ShadowingProperties();
+        customProps.setMaxUploadBytes(1_572_864L);
+        ShadowingServiceImpl customService = new ShadowingServiceImpl(
+                videoRepository, segmentRepository, historyRepository, userRepository,
+                transcriptProvider, translationHelper, analysisService, customProps);
+        MockMultipartFile oversizedCustom = new MockMultipartFile(
+                "file", "too-big-custom.srt", "text/plain", new byte[1_572_865]);
+        assertThatThrownBy(() -> customService.importFromSubtitleFile(
+                "https://youtu.be/abcdefghijk", "Too Big Custom", oversizedCustom, "learner"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("1.5 MB");
+    }
+
+    @Test
+    void acceptsSubtitleFileAtExactTwoMegabyteBoundary() {
+        String cueBlock = "\n\n1\n00:00:00,000 --> 00:00:02,000\nはじめまして。\n";
+        byte[] cueBytes = cueBlock.getBytes(StandardCharsets.UTF_8);
+        String prefix = "NOTE ";
+        int padLen = 2_097_152 - prefix.length() - cueBytes.length;
+        String exactSrt = prefix + "a".repeat(padLen) + cueBlock;
+        byte[] payload = exactSrt.getBytes(StandardCharsets.UTF_8);
+        assertThat(payload).hasSize(2_097_152);
+
+        MockMultipartFile boundaryFile = new MockMultipartFile(
+                "file", "exact-2mb.srt", "text/plain", payload);
+        when(videoRepository.findByYoutubeVideoId("abcdefghijk")).thenReturn(Optional.empty());
+        when(videoRepository.save(any(ShadowingVideo.class))).thenAnswer(inv -> {
+            ShadowingVideo v = inv.getArgument(0);
+            v.setId(15L);
+            return v;
+        });
+        when(segmentRepository.findByVideoIdOrderBySeqIndexAsc(15L)).thenReturn(List.of());
+        when(segmentRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        ShadowingVideoDetailDto dto = service.importFromSubtitleFile(
+                "https://youtu.be/abcdefghijk", "Boundary Test", boundaryFile, "learner");
 
         assertThat(dto.getTranscriptSource()).isEqualTo("USER_UPLOAD");
         assertThat(dto.getSegments()).hasSize(1);
@@ -307,6 +365,96 @@ class ShadowingServiceImplTest {
         ShadowingVideoDetailDto dto = service.getVideoDetail(30L, "learner");
 
         assertThat(dto.getLastPositionMs()).isZero();
+    }
+
+    @Test
+    void listUserHistoryMapsVisibleRowsAndPreservesPageMetadata() {
+        LocalDateTime newer = LocalDateTime.of(2026, 12, 26, 20, 0);
+        LocalDateTime older = LocalDateTime.of(2026, 12, 26, 19, 0);
+        ShadowingVideo firstVideo = ShadowingVideo.builder()
+                .id(101L).youtubeVideoId("vid00000101").title("First Visible")
+                .transcriptSource(TranscriptSource.YOUTUBE_MANUAL)
+                .viTranslationStatus(ViTranslationStatus.NONE)
+                .hidden(false)
+                .build();
+        ShadowingVideo secondVideo = ShadowingVideo.builder()
+                .id(102L).youtubeVideoId("vid00000102").title("Second Visible")
+                .transcriptSource(TranscriptSource.YOUTUBE_AUTO)
+                .viTranslationStatus(ViTranslationStatus.MACHINE_TRANSLATED)
+                .hidden(false)
+                .build();
+        UserShadowingHistory firstHistory = UserShadowingHistory.builder()
+                .id(1L).userId(7L).videoId(101L).lastPositionMs(12_000).lastPracticedAt(newer)
+                .build();
+        UserShadowingHistory secondHistory = UserShadowingHistory.builder()
+                .id(2L).userId(7L).videoId(102L).lastPositionMs(34_000).lastPracticedAt(older)
+                .build();
+        Pageable pageable = PageRequest.of(0, 2);
+        when(historyRepository.findVisibleHistoryByUserId(eq(7L), eq(pageable)))
+                .thenReturn(new PageImpl<>(
+                        List.of(
+                                new VisibleHistoryRow(firstHistory, firstVideo),
+                                new VisibleHistoryRow(secondHistory, secondVideo)
+                        ),
+                        pageable,
+                        5
+                ));
+        when(segmentRepository.countByVideoId(101L)).thenReturn(8L);
+        when(segmentRepository.countByVideoId(102L)).thenReturn(15L);
+
+        ShadowingVideoPageDto result = service.listUserHistory("learner", 0, 2);
+
+        assertThat(result.getPage()).isZero();
+        assertThat(result.getSize()).isEqualTo(2);
+        assertThat(result.getTotalItems()).isEqualTo(5L);
+        assertThat(result.getTotalPages()).isEqualTo(3);
+        assertThat(result.getItems()).hasSize(2);
+        assertThat(result.getItems().get(0).getId()).isEqualTo(101L);
+        assertThat(result.getItems().get(0).getTitle()).isEqualTo("First Visible");
+        assertThat(result.getItems().get(0).getLastPositionMs()).isEqualTo(12_000);
+        assertThat(result.getItems().get(0).getLastPracticedAt()).isEqualTo(newer);
+        assertThat(result.getItems().get(0).getSegmentCount()).isEqualTo(8L);
+        assertThat(result.getItems().get(1).getId()).isEqualTo(102L);
+        assertThat(result.getItems().get(1).getTitle()).isEqualTo("Second Visible");
+        assertThat(result.getItems().get(1).getLastPositionMs()).isEqualTo(34_000);
+        assertThat(result.getItems().get(1).getLastPracticedAt()).isEqualTo(older);
+        assertThat(result.getItems().get(1).getSegmentCount()).isEqualTo(15L);
+        verify(videoRepository, never()).findAllById(any());
+    }
+
+    @Test
+    void listUserHistoryReturnsEmptyItemsWhenPageIsOutOfRangeOrEmpty() {
+        Pageable pageable = PageRequest.of(3, 2);
+        when(historyRepository.findVisibleHistoryByUserId(eq(7L), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(), pageable, 3));
+
+        ShadowingVideoPageDto result = service.listUserHistory("learner", 3, 2);
+
+        assertThat(result.getItems()).isEmpty();
+        assertThat(result.getPage()).isEqualTo(3);
+        assertThat(result.getSize()).isEqualTo(2);
+        assertThat(result.getTotalItems()).isEqualTo(3L);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+        verify(videoRepository, never()).findAllById(any());
+    }
+
+    @Test
+    void listUserHistoryClampsNegativePageAndPageSizeBounds() {
+        when(historyRepository.findVisibleHistoryByUserId(eq(7L), any(Pageable.class)))
+                .thenAnswer(inv -> new PageImpl<>(List.of(), inv.getArgument(1), 0));
+
+        service.listUserHistory("learner", -2, 0);
+        service.listUserHistory("learner", 1, 999);
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(historyRepository, Mockito.times(2)).findVisibleHistoryByUserId(eq(7L), captor.capture());
+        List<Pageable> requested = captor.getAllValues();
+        assertThat(requested.get(0).getPageNumber()).isZero();
+        assertThat(requested.get(0).getPageSize()).isEqualTo(1);
+        assertThat(requested.get(0).getSort().isUnsorted()).isTrue();
+        assertThat(requested.get(1).getPageNumber()).isEqualTo(1);
+        assertThat(requested.get(1).getPageSize()).isEqualTo(50);
+        assertThat(requested.get(1).getSort().isUnsorted()).isTrue();
     }
 }
 

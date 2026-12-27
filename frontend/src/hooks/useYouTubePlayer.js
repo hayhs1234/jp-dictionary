@@ -23,7 +23,11 @@ function loadYouTubeIframeApi() {
       const script = document.createElement('script');
       script.src = 'https://www.youtube.com/iframe_api';
       script.async = true;
-      script.onerror = () => reject(new Error('Không thể tải YouTube Player API.'));
+      script.onerror = () => {
+        ytApiPromise = null;
+        script.remove();
+        reject(new Error('Không thể tải YouTube Player API.'));
+      };
       document.head.appendChild(script);
     }
   });

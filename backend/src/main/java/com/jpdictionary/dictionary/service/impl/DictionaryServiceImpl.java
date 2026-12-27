@@ -58,6 +58,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.StringJoiner;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -809,20 +811,7 @@ public class DictionaryServiceImpl implements DictionaryService {
         if (text == null || text.isEmpty() || map.isEmpty()) {
             return "";
         }
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (isKanji(c)) {
-                String hv = extractHanVietToken(map.get(String.valueOf(c)));
-                if (!hv.isEmpty()) {
-                    if (!sb.isEmpty()) {
-                        sb.append(" ");
-                    }
-                    sb.append(hv);
-                }
-            }
-        }
-        return sb.toString();
+        return joinHanVietTokens(text, kanji -> extractHanVietToken(map.get(kanji)));
     }
 
     private String buildHanVietFromBreakdown(String text, List<KanjiBreakdownDto> breakdown) {
@@ -835,20 +824,21 @@ public class DictionaryServiceImpl implements DictionaryService {
                 hanVietByChar.putIfAbsent(item.getCharacter(), item.getHanViet());
             }
         }
-        StringBuilder sb = new StringBuilder();
+        return joinHanVietTokens(text, kanji -> extractHanVietToken(hanVietByChar.get(kanji)));
+    }
+
+    private String joinHanVietTokens(String text, Function<String, String> tokenResolver) {
+        StringJoiner joiner = new StringJoiner(" ");
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (isKanji(c)) {
-                String hv = extractHanVietToken(hanVietByChar.get(String.valueOf(c)));
+                String hv = tokenResolver.apply(String.valueOf(c));
                 if (!hv.isEmpty()) {
-                    if (!sb.isEmpty()) {
-                        sb.append(" ");
-                    }
-                    sb.append(hv);
+                    joiner.add(hv);
                 }
             }
         }
-        return sb.toString();
+        return joiner.toString();
     }
 
     private String extractHanVietToken(KanjiEntry entry) {

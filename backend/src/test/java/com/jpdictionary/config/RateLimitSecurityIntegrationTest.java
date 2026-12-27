@@ -1,7 +1,11 @@
 package com.jpdictionary.config;
 
+import com.jpdictionary.auth.entity.User;
+import com.jpdictionary.auth.enums.Role;
 import com.jpdictionary.auth.repository.PendingRegistrationRepository;
 import com.jpdictionary.auth.repository.UserRepository;
+import com.jpdictionary.auth.security.JwtService;
+import com.jpdictionary.auth.security.UserPrincipal;
 import com.jpdictionary.auth.service.OtpEmailService;
 import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
 import com.jpdictionary.dictionary.repository.DictionaryEntryRepository;
@@ -19,9 +23,12 @@ import com.jpdictionary.jlpt.repository.JlptTopicRepository;
 import com.jpdictionary.jlpt.repository.JlptTopicVocabItemRepository;
 import com.jpdictionary.jlpt.repository.UserJlptItemProgressRepository;
 import com.jpdictionary.jlpt.repository.UserJlptTopicQuizResultRepository;
+import com.jpdictionary.shadowing.dto.ShadowingVideoDetailDto;
+import com.jpdictionary.shadowing.dto.TranslateVideoResponseDto;
 import com.jpdictionary.shadowing.repository.ShadowingSegmentRepository;
 import com.jpdictionary.shadowing.repository.ShadowingVideoRepository;
 import com.jpdictionary.shadowing.repository.UserShadowingHistoryRepository;
+import com.jpdictionary.shadowing.service.ShadowingService;
 import com.jpdictionary.translation.dto.TranslateRequestDto;
 import com.jpdictionary.translation.dto.TranslateResponseDto;
 import com.jpdictionary.translation.service.TranslationService;
@@ -31,17 +38,24 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -58,6 +72,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.rate-limit.register-ip.window-seconds=60",
         "app.rate-limit.translate.limit=2",
         "app.rate-limit.translate.window-seconds=60",
+        "app.rate-limit.shadowing-import.limit=2",
+        "app.rate-limit.shadowing-import.window-seconds=60",
+        "app.rate-limit.shadowing-translate.limit=2",
+        "app.rate-limit.shadowing-translate.window-seconds=60",
         "app.rate-limit.kanji-detail.limit=2",
         "app.rate-limit.kanji-detail.window-seconds=60"
 })
@@ -67,6 +85,9 @@ class RateLimitSecurityIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private JwtService jwtService;
 
     @MockitoBean
     private UserRepository userRepository;
@@ -82,6 +103,9 @@ class RateLimitSecurityIntegrationTest {
 
     @MockitoBean
     private TranslationService translationService;
+
+    @MockitoBean
+    private ShadowingService shadowingService;
 
     @MockitoBean
     private DictionaryEntryRepository dictionaryEntryRepository;
@@ -150,6 +174,17 @@ class RateLimitSecurityIntegrationTest {
                         .build());
         when(dictionaryService.getKanjiDetail("苺"))
                 .thenReturn(KanjiBreakdownDto.builder().character("苺").build());
+        when(shadowingService.importFromYouTube(anyString(), anyString()))
+                .thenReturn(ShadowingVideoDetailDto.builder().id(1L).fromCache(true).build());
+        when(shadowingService.importFromSubtitleFile(anyString(), nullable(String.class), any(), anyString()))
+                .thenReturn(ShadowingVideoDetailDto.builder().id(2L).fromCache(false).build());
+        when(shadowingService.translateVideo(anyLong()))
+                .thenReturn(TranslateVideoResponseDto.builder()
+                        .videoId(1L)
+                        .viTranslationStatus("MACHINE_TRANSLATED")
+                        .translatedCount(1)
+                        .segments(List.of())
+                        .build());
     }
 
     @Test
@@ -206,6 +241,84 @@ class RateLimitSecurityIntegrationTest {
         mockMvc.perform(get("/dictionary/kanji/苺"))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists("Retry-After"));
+    }
+
+    @Test
+    @DisplayName("Should return 429 per-user on shadowing import/import-file and translate buckets")
+    void testShadowingBucketsRateLimitPerAuthenticatedUser() throws Exception {
+        User userA = User.builder()
+                .id(101L)
+                .username("shadow_rl_a")
+                .email("shadow_a@komorebi.jp")
+                .passwordHash("encoded")
+                .displayName("Shadow A")
+                .role(Role.USER)
+                .active(true)
+                .build();
+        User userB = User.builder()
+                .id(102L)
+                .username("shadow_rl_b")
+                .email("shadow_b@komorebi.jp")
+                .passwordHash("encoded")
+                .displayName("Shadow B")
+                .role(Role.USER)
+                .active(true)
+                .build();
+        when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("shadow_rl_a", "shadow_rl_a"))
+                .thenReturn(Optional.of(userA));
+        when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("shadow_rl_b", "shadow_rl_b"))
+                .thenReturn(Optional.of(userB));
+
+        String tokenA = jwtService.generateAccessToken(UserPrincipal.from(userA));
+        String tokenB = jwtService.generateAccessToken(UserPrincipal.from(userB));
+        String importBody = "{\"youtubeUrl\":\"https://youtu.be/dQw4w9WgXcQ\"}";
+        MockMultipartFile srtFile = new MockMultipartFile(
+                "file", "sub.srt", "text/plain",
+                "1\n00:00:00,000 --> 00:00:01,000\nこんにちは\n".getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(post("/shadowing/videos/import")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(importBody))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-RateLimit-Limit", "2"))
+                .andExpect(header().string("X-RateLimit-Remaining", "1"));
+
+        mockMvc.perform(multipart("/shadowing/videos/import-file")
+                        .file(srtFile)
+                        .param("youtubeUrl", "https://youtu.be/dQw4w9WgXcQ")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("X-RateLimit-Remaining", "0"));
+
+        mockMvc.perform(post("/shadowing/videos/import")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(importBody))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.success").value(false));
+
+        mockMvc.perform(post("/shadowing/videos/import")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenB)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(importBody))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-RateLimit-Remaining", "1"));
+
+        mockMvc.perform(post("/shadowing/videos/1/translate")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-RateLimit-Remaining", "1"));
+        mockMvc.perform(post("/shadowing/videos/1/translate")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-RateLimit-Remaining", "0"));
+        mockMvc.perform(post("/shadowing/videos/1/translate")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenA))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.success").value(false));
     }
 }
 

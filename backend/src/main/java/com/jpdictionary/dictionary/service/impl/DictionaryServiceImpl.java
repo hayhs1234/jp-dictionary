@@ -35,6 +35,7 @@ import com.jpdictionary.dictionary.service.util.JapaneseKanaNormalizer;
 import com.jpdictionary.dictionary.service.util.PitchAccentFormatter;
 import com.jpdictionary.translation.nlp.JapaneseTextAnalyzer;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -42,7 +43,9 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -55,9 +58,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.StringJoiner;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class DictionaryServiceImpl implements DictionaryService {
 
@@ -80,11 +86,23 @@ public class DictionaryServiceImpl implements DictionaryService {
     private final KanjiEntryRepository kanjiEntryRepository;
     private final KanjiExternalApiService kanjiExternalApiService;
     private CacheManager cacheManager;
+    private TransactionTemplate readOnlyTransactionTemplate;
     private JapaneseTextAnalyzer japaneseTextAnalyzer;
 
     @Autowired(required = false)
     public void setCacheManager(CacheManager cacheManager) {
         this.cacheManager = cacheManager;
+    }
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        if (transactionManager == null) {
+            this.readOnlyTransactionTemplate = null;
+            return;
+        }
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setReadOnly(true);
+        this.readOnlyTransactionTemplate = template;
     }
 
     @Autowired(required = false)
@@ -190,21 +208,126 @@ public class DictionaryServiceImpl implements DictionaryService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    @Cacheable(
-            cacheNames = CacheConfig.WORD_DETAIL,
-            key = "#id",
-            condition = "#id != null && #id > 0",
-            unless = "#result == null"
-    )
     public WordDetailDto getWordDetail(Long id) {
         if (id == null || id <= 0) {
             throw new ResourceNotFoundException("Invalid dictionary entry ID: " + id);
         }
+        WordDetailDto cached = getWordDetailFromCache(id);
+        if (cached != null) {
+            return rehydratePendingKanjiIfNeeded(id, cached);
+        }
+        WordDetailDto loaded = loadWordDetailTransactional(id);
+        putWordDetailInCache(id, loaded);
+        return loaded;
+    }
+
+    private WordDetailDto loadWordDetailTransactional(Long id) {
+        if (readOnlyTransactionTemplate == null) {
+            return loadWordDetailFromDb(id);
+        }
+        return readOnlyTransactionTemplate.execute(status -> loadWordDetailFromDb(id));
+    }
+
+    private WordDetailDto loadWordDetailFromDb(Long id) {
         DictionaryEntry entry = entryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Dictionary entry not found: " + id));
         Map<String, KanjiEntry> kanjiMap = loadKanjiMap(List.of(entry));
         return mapToWordDetail(entry, PosCategory.ALL, kanjiMap);
+    }
+
+    private WordDetailDto getWordDetailFromCache(Long id) {
+        if (cacheManager == null) {
+            return null;
+        }
+        try {
+            Cache cache = cacheManager.getCache(CacheConfig.WORD_DETAIL);
+            return cache != null ? cache.get(id, WordDetailDto.class) : null;
+        } catch (RuntimeException ex) {
+            log.warn("Failed to read wordDetail cache for id {}: {}", id, ex.getMessage());
+            return null;
+        }
+    }
+
+    private void putWordDetailInCache(Long id, WordDetailDto value) {
+        if (cacheManager == null || value == null) {
+            return;
+        }
+        try {
+            Cache cache = cacheManager.getCache(CacheConfig.WORD_DETAIL);
+            if (cache != null) {
+                cache.put(id, value);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Failed to write wordDetail cache for id {}: {}", id, ex.getMessage());
+        }
+    }
+
+    private KanjiBreakdownDto getKanjiDetailFromCache(String character) {
+        if (cacheManager == null || character == null) {
+            return null;
+        }
+        String trimmed = character.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        String key = trimmed.substring(0, 1);
+        try {
+            Cache cache = cacheManager.getCache(CacheConfig.KANJI_DETAIL);
+            return cache != null ? cache.get(key, KanjiBreakdownDto.class) : null;
+        } catch (RuntimeException ex) {
+            log.warn("Failed to read kanjiDetail cache for '{}': {}", key, ex.getMessage());
+            return null;
+        }
+    }
+
+    private WordDetailDto rehydratePendingKanjiIfNeeded(Long id, WordDetailDto cached) {
+        List<KanjiBreakdownDto> breakdown = cached.getKanjiBreakdown();
+        if (!hasPendingKanji(breakdown)) {
+            return cached;
+        }
+
+        boolean updated = false;
+        List<KanjiBreakdownDto> nextBreakdown = new ArrayList<>(breakdown.size());
+        for (KanjiBreakdownDto item : breakdown) {
+            if (item != null && item.isPendingEnrichment()) {
+                KanjiBreakdownDto resolved = getKanjiDetailFromCache(item.getCharacter());
+                if (isResolvedKanji(resolved)) {
+                    nextBreakdown.add(resolved);
+                    updated = true;
+                    continue;
+                }
+            }
+            nextBreakdown.add(item);
+        }
+
+        if (!updated) {
+            return cached;
+        }
+
+        String updatedHanViet = buildHanVietFromBreakdown(cached.getKanji(), nextBreakdown);
+        WordDetailDto refreshed = cached.toBuilder()
+                .hanViet(updatedHanViet)
+                .kanjiBreakdown(nextBreakdown)
+                .build();
+        putWordDetailInCache(id, refreshed);
+        log.debug("Rehydrated pending kanji metadata in wordDetail cache for id {}", id);
+        return refreshed;
+    }
+
+    private boolean hasPendingKanji(List<KanjiBreakdownDto> breakdown) {
+        if (breakdown == null || breakdown.isEmpty()) {
+            return false;
+        }
+        for (KanjiBreakdownDto item : breakdown) {
+            if (item != null && item.isPendingEnrichment()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isResolvedKanji(KanjiBreakdownDto dto) {
+        return dto != null && !dto.isPendingEnrichment() && dto.getStrokeCount() != null;
     }
 
     @Override
@@ -280,7 +403,6 @@ public class DictionaryServiceImpl implements DictionaryService {
         if (kanjiExternalApiService != null) {
             Optional<KanjiEntry> externalOpt = kanjiExternalApiService.fetchAndCacheKanji(ch);
             if (externalOpt.isPresent()) {
-                evictWordDetailCache();
                 return mapKanjiToDto(externalOpt.get());
             }
         }
@@ -294,16 +416,6 @@ public class DictionaryServiceImpl implements DictionaryService {
                 .kunReadings("-")
                 .meaning("Chữ Hán trong hệ thống chữ viết tiếng Nhật.")
                 .build();
-    }
-
-    private void evictWordDetailCache() {
-        if (cacheManager == null) {
-            return;
-        }
-        Cache wordDetailCache = cacheManager.getCache(CacheConfig.WORD_DETAIL);
-        if (wordDetailCache != null) {
-            wordDetailCache.clear();
-        }
     }
 
     @Override
@@ -699,27 +811,42 @@ public class DictionaryServiceImpl implements DictionaryService {
         if (text == null || text.isEmpty() || map.isEmpty()) {
             return "";
         }
-        StringBuilder sb = new StringBuilder();
+        return joinHanVietTokens(text, kanji -> extractHanVietToken(map.get(kanji)));
+    }
+
+    private String buildHanVietFromBreakdown(String text, List<KanjiBreakdownDto> breakdown) {
+        if (text == null || text.isEmpty() || breakdown == null || breakdown.isEmpty()) {
+            return "";
+        }
+        Map<String, String> hanVietByChar = new LinkedHashMap<>();
+        for (KanjiBreakdownDto item : breakdown) {
+            if (item != null && item.getCharacter() != null) {
+                hanVietByChar.putIfAbsent(item.getCharacter(), item.getHanViet());
+            }
+        }
+        return joinHanVietTokens(text, kanji -> extractHanVietToken(hanVietByChar.get(kanji)));
+    }
+
+    private String joinHanVietTokens(String text, Function<String, String> tokenResolver) {
+        StringJoiner joiner = new StringJoiner(" ");
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (isKanji(c)) {
-                String hv = extractHanVietToken(map.get(String.valueOf(c)));
+                String hv = tokenResolver.apply(String.valueOf(c));
                 if (!hv.isEmpty()) {
-                    if (!sb.isEmpty()) {
-                        sb.append(" ");
-                    }
-                    sb.append(hv);
+                    joiner.add(hv);
                 }
             }
         }
-        return sb.toString();
+        return joiner.toString();
     }
 
     private String extractHanVietToken(KanjiEntry entry) {
-        if (entry == null) {
-            return "";
-        }
-        String normalized = normalizeHanViet(entry.getHanViet());
+        return entry == null ? "" : extractHanVietToken(entry.getHanViet());
+    }
+
+    private String extractHanVietToken(String rawHanViet) {
+        String normalized = normalizeHanViet(rawHanViet);
         if (normalized.isEmpty()) {
             return "";
         }

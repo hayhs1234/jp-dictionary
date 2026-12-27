@@ -20,6 +20,7 @@ import com.jpdictionary.dictionary.repository.DictionarySearchIndexRepository;
 import com.jpdictionary.dictionary.repository.KanjiEntryRepository;
 import com.jpdictionary.dictionary.service.DictionarySearchIndexService;
 import com.jpdictionary.dictionary.service.DictionaryService;
+import com.jpdictionary.dictionary.service.external.KanjiExternalApiService;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
 import com.jpdictionary.flashcard.repository.ReviewLogRepository;
@@ -51,6 +52,10 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -94,6 +99,9 @@ class DictionaryCachingIntegrationTest {
 
         @MockitoBean
         private KanjiEntryRepository kanjiEntryRepository;
+
+        @MockitoBean
+        private KanjiExternalApiService kanjiExternalApiService;
 
         @MockitoBean
         private DeckRepository deckRepository;
@@ -170,13 +178,15 @@ class DictionaryCachingIntegrationTest {
                 assertEquals(1, s1.getItems().size());
                 assertEquals(s1, s2);
                 verify(entryRepository, times(1))
-                                .findExactMatchIdsByTerms(eq(List.of("食べる")), anyBoolean(), isNull(), isNull(), anyInt());
+                                .findExactMatchIdsByTerms(eq(List.of("食べる")), anyBoolean(), isNull(), isNull(),
+                                                anyInt());
 
                 // Different page should miss page-0 cache entry
                 WordPageDto sPage1 = dictionaryService.search("食べる", null, null, 1, 20);
                 assertEquals(0, sPage1.getItems().size());
                 verify(entryRepository, times(2))
-                                .findExactMatchIdsByTerms(eq(List.of("食べる")), anyBoolean(), isNull(), isNull(), anyInt());
+                                .findExactMatchIdsByTerms(eq(List.of("食べる")), anyBoolean(), isNull(), isNull(),
+                                                anyInt());
 
                 // Trigger reindexAll -> should evict wordSearch & wordSuggest caches
                 when(entryRepository.findAll(any(Pageable.class)))
@@ -185,7 +195,8 @@ class DictionaryCachingIntegrationTest {
 
                 dictionaryService.search("食べる", null, null, 0, 20);
                 verify(entryRepository, times(3))
-                                .findExactMatchIdsByTerms(eq(List.of("食べる")), anyBoolean(), isNull(), isNull(), anyInt());
+                                .findExactMatchIdsByTerms(eq(List.of("食べる")), anyBoolean(), isNull(), isNull(),
+                                                anyInt());
 
                 // 2. Suggest cache hit
                 List<SuggestionDto> sug1 = dictionaryService.getSuggestions("tabe");
@@ -229,6 +240,71 @@ class DictionaryCachingIntegrationTest {
 
                 assertEquals(first, second);
                 assertEquals(1, first.getKanjiBreakdown().size());
+                verify(entryRepository, times(1)).findById(2L);
+        }
+
+        @Test
+        @DisplayName("Should preserve unrelated WORD_DETAIL cache and immediately rehydrate affected word after external kanji sync")
+        void testExternalKanjiSyncPreservesUnrelatedWordDetailCacheAndRehydratesAffectedWord() {
+                DictionaryEntry taberu = createSampleEntry(1L, "食べる", "たべる", "taberu", "ăn", (byte) 5);
+                DictionaryEntry usagiEntry = createSampleEntry(2L, "兎", "うさぎ", "usagi", "con thỏ", (byte) 1);
+
+                KanjiEntry shoku = KanjiEntry.builder()
+                                .id(10L).characterText("食").strokeCount(9).jlptLevel("N5").hanViet("THỰC")
+                                .onReadings("ショク").kunReadings("た-べる").meaning("Ăn").build();
+                KanjiEntry externalUsagi = KanjiEntry.builder()
+                                .id(99L).characterText("兎").strokeCount(8).jlptLevel("Ngoài JLPT").hanViet("")
+                                .onReadings("ト").kunReadings("うさぎ").meaning("rabbit").build();
+
+                when(entryRepository.findById(1L)).thenReturn(Optional.of(taberu));
+                when(entryRepository.findById(2L)).thenReturn(Optional.of(usagiEntry));
+                when(kanjiEntryRepository.findByCharacterTextIn(eq(java.util.Set.of("食"))))
+                                .thenReturn(List.of(shoku));
+                when(kanjiEntryRepository.findByCharacterTextIn(eq(java.util.Set.of("兎"))))
+                                .thenReturn(Collections.emptyList());
+
+                // Warm both entries into WORD_DETAIL cache
+                WordDetailDto taberuBefore = dictionaryService.getWordDetail(1L);
+                WordDetailDto usagiBefore = dictionaryService.getWordDetail(2L);
+                assertFalse(taberuBefore.getKanjiBreakdown().get(0).isPendingEnrichment());
+                assertTrue(usagiBefore.getKanjiBreakdown().get(0).isPendingEnrichment());
+                assertNull(usagiBefore.getKanjiBreakdown().get(0).getStrokeCount());
+
+                // Trigger external kanji fetch via getKanjiDetail (populates KANJI_DETAIL
+                // cache)
+                when(kanjiEntryRepository.findByCharacterText("兎")).thenReturn(Optional.empty());
+                when(kanjiExternalApiService.fetchAndCacheKanji("兎")).thenReturn(Optional.of(externalUsagi));
+
+                KanjiBreakdownDto syncedKanji = dictionaryService.getKanjiDetail("兎");
+                assertEquals(8, syncedKanji.getStrokeCount());
+                assertFalse(syncedKanji.isPendingEnrichment());
+                assertTrue(syncedKanji.isExternalSynced());
+
+                // Unrelated word must stay cached (no global clear)
+                WordDetailDto taberuAfter = dictionaryService.getWordDetail(1L);
+                assertEquals(taberuBefore, taberuAfter);
+                verify(entryRepository, times(1)).findById(1L);
+
+                // Affected word must rehydrate immediately without hitting DB again
+                WordDetailDto usagiAfter = dictionaryService.getWordDetail(2L);
+                assertEquals(8, usagiAfter.getKanjiBreakdown().get(0).getStrokeCount());
+                assertFalse(usagiAfter.getKanjiBreakdown().get(0).isPendingEnrichment());
+                assertTrue(usagiAfter.getKanjiBreakdown().get(0).isExternalSynced());
+                assertEquals("ト", usagiAfter.getKanjiBreakdown().get(0).getOnReadings());
+                assertEquals("うさぎ", usagiAfter.getKanjiBreakdown().get(0).getKunReadings());
+                verify(entryRepository, times(1)).findById(2L);
+                verify(kanjiEntryRepository, times(1)).findByCharacterTextIn(eq(java.util.Set.of("兎")));
+
+                // Clearing KANJI_DETAIL proves the upgraded DTO was written back to WORD_DETAIL
+                // cache
+                Cache kanjiCache = cacheManager.getCache(CacheConfig.KANJI_DETAIL);
+                assertNotNull(kanjiCache);
+                kanjiCache.clear();
+
+                WordDetailDto usagiPersisted = dictionaryService.getWordDetail(2L);
+                assertEquals(8, usagiPersisted.getKanjiBreakdown().get(0).getStrokeCount());
+                assertFalse(usagiPersisted.getKanjiBreakdown().get(0).isPendingEnrichment());
+                assertTrue(usagiPersisted.getKanjiBreakdown().get(0).isExternalSynced());
                 verify(entryRepository, times(1)).findById(2L);
         }
 

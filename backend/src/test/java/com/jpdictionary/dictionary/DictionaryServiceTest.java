@@ -1,5 +1,6 @@
 package com.jpdictionary.dictionary;
 
+import com.jpdictionary.config.CacheConfig;
 import com.jpdictionary.common.exception.BadRequestException;
 import com.jpdictionary.dictionary.dto.ExampleSentenceDto;
 import com.jpdictionary.dictionary.dto.FuriganaSegmentDto;
@@ -37,6 +38,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
@@ -50,6 +54,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -60,6 +65,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -1120,6 +1127,305 @@ class DictionaryServiceTest {
                         new WordReadingDto("みる", "miru", "[1] 頭高 (Atamadaka)", true),
                         new WordReadingDto("みーる", "miiru", "[2] 中高 (Nakadaka)", false)),
                 detail.getReadings());
+    }
+
+    @Test
+    @DisplayName("Should rehydrate pending kanji from KANJI_DETAIL cache without mutating cached instance")
+    void testGetWordDetailRehydratesPendingKanjiFromCacheWithoutMutatingOriginal() {
+        ConcurrentMapCacheManager cacheManager =
+                new ConcurrentMapCacheManager(CacheConfig.WORD_DETAIL, CacheConfig.KANJI_DETAIL);
+        DictionaryServiceImpl impl = (DictionaryServiceImpl) dictionaryService;
+        impl.setCacheManager(cacheManager);
+
+        Cache wordCache = cacheManager.getCache(CacheConfig.WORD_DETAIL);
+        Cache kanjiCache = cacheManager.getCache(CacheConfig.KANJI_DETAIL);
+        assertNotNull(wordCache);
+        assertNotNull(kanjiCache);
+
+        KanjiBreakdownDto pendingUsagi = KanjiBreakdownDto.builder()
+                .character("兎")
+                .strokeCount(null)
+                .jlptLevel("Chưa đồng bộ")
+                .hanViet("")
+                .onReadings("-")
+                .kunReadings("-")
+                .meaning("")
+                .pendingEnrichment(true)
+                .externalSynced(false)
+                .build();
+        WordDetailDto original = WordDetailDto.builder()
+                .id(200L)
+                .kanji("兎")
+                .hiragana("うさぎ")
+                .romaji("usagi")
+                .hanViet("")
+                .primaryMeaning("con thỏ")
+                .kanjiBreakdown(List.of(pendingUsagi))
+                .build();
+        wordCache.put(200L, original);
+
+        KanjiBreakdownDto resolvedUsagi = KanjiBreakdownDto.builder()
+                .id(99L)
+                .character("兎")
+                .strokeCount(8)
+                .jlptLevel("Ngoài JLPT")
+                .hanViet("")
+                .onReadings("ト")
+                .kunReadings("うさぎ")
+                .meaning("rabbit")
+                .pendingEnrichment(false)
+                .externalSynced(true)
+                .build();
+        kanjiCache.put("兎", resolvedUsagi);
+
+        WordDetailDto refreshed = dictionaryService.getWordDetail(200L);
+
+        assertNotSame(original, refreshed);
+        assertTrue(original.getKanjiBreakdown().get(0).isPendingEnrichment());
+        assertNull(original.getKanjiBreakdown().get(0).getStrokeCount());
+
+        assertEquals(200L, refreshed.getId());
+        assertEquals("うさぎ", refreshed.getHiragana());
+        assertEquals("con thỏ", refreshed.getPrimaryMeaning());
+        assertEquals(1, refreshed.getKanjiBreakdown().size());
+        assertFalse(refreshed.getKanjiBreakdown().get(0).isPendingEnrichment());
+        assertTrue(refreshed.getKanjiBreakdown().get(0).isExternalSynced());
+        assertEquals(8, refreshed.getKanjiBreakdown().get(0).getStrokeCount());
+        assertEquals("ト", refreshed.getKanjiBreakdown().get(0).getOnReadings());
+
+        WordDetailDto writtenBack = wordCache.get(200L, WordDetailDto.class);
+        assertNotNull(writtenBack);
+        assertFalse(writtenBack.getKanjiBreakdown().get(0).isPendingEnrichment());
+        assertEquals(8, writtenBack.getKanjiBreakdown().get(0).getStrokeCount());
+        verify(entryRepository, never()).findById(200L);
+    }
+
+    @Test
+    @DisplayName("Should recalculate hanViet on rehydration including repeated kanji and legacy filtering")
+    void testGetWordDetailRehydrationRecalculatesHanVietIncludingRepeatedKanji() {
+        ConcurrentMapCacheManager cacheManager =
+                new ConcurrentMapCacheManager(CacheConfig.WORD_DETAIL, CacheConfig.KANJI_DETAIL);
+        DictionaryServiceImpl impl = (DictionaryServiceImpl) dictionaryService;
+        impl.setCacheManager(cacheManager);
+
+        Cache wordCache = cacheManager.getCache(CacheConfig.WORD_DETAIL);
+        Cache kanjiCache = cacheManager.getCache(CacheConfig.KANJI_DETAIL);
+        assertNotNull(wordCache);
+        assertNotNull(kanjiCache);
+
+        // Repeated kanji 日日 (deduplicated in kanjiBreakdown) with multi-reading hanViet token
+        WordDetailDto hibi = WordDetailDto.builder()
+                .id(201L)
+                .kanji("日日")
+                .hiragana("ひび")
+                .hanViet("")
+                .kanjiBreakdown(List.of(KanjiBreakdownDto.builder()
+                        .character("日").pendingEnrichment(true).build()))
+                .build();
+        wordCache.put(201L, hibi);
+        kanjiCache.put("日", KanjiBreakdownDto.builder()
+                .character("日").strokeCount(4).hanViet("NHẬT, NHỰT")
+                .pendingEnrichment(false).build());
+
+        WordDetailDto refreshedHibi = dictionaryService.getWordDetail(201L);
+        assertEquals("NHẬT NHẬT", refreshedHibi.getHanViet());
+
+        // Legacy fake prefix "HÁN TỰ (" must be ignored during recalculation
+        WordDetailDto mixed = WordDetailDto.builder()
+                .id(202L)
+                .kanji("先兎")
+                .hiragana("せんうさぎ")
+                .hanViet("TIÊN")
+                .kanjiBreakdown(List.of(
+                        KanjiBreakdownDto.builder()
+                                .character("先").strokeCount(6).hanViet("TIÊN (Trước)")
+                                .pendingEnrichment(false).build(),
+                        KanjiBreakdownDto.builder()
+                                .character("兎").pendingEnrichment(true).build()))
+                .build();
+        wordCache.put(202L, mixed);
+        kanjiCache.put("兎", KanjiBreakdownDto.builder()
+                .character("兎").strokeCount(8).hanViet("HÁN TỰ (兎)")
+                .pendingEnrichment(false).externalSynced(true).build());
+
+        WordDetailDto refreshedMixed = dictionaryService.getWordDetail(202L);
+        assertEquals("TIÊN", refreshedMixed.getHanViet());
+        assertFalse(refreshedMixed.getKanjiBreakdown().get(1).isPendingEnrichment());
+    }
+
+    @Test
+    @DisplayName("Should support partial rehydration and switch to fast path once all kanji resolve")
+    void testGetWordDetailPartialRehydrationWithMultiplePendingKanji() {
+        ConcurrentMapCacheManager backing =
+                new ConcurrentMapCacheManager(CacheConfig.WORD_DETAIL, CacheConfig.KANJI_DETAIL);
+        Cache wordCache = backing.getCache(CacheConfig.WORD_DETAIL);
+        Cache kanjiCache = backing.getCache(CacheConfig.KANJI_DETAIL);
+        assertNotNull(wordCache);
+        assertNotNull(kanjiCache);
+        Cache kanjiCacheSpy = spy(kanjiCache);
+
+        CacheManager manager = mock(CacheManager.class);
+        when(manager.getCache(CacheConfig.WORD_DETAIL)).thenReturn(wordCache);
+        org.mockito.Mockito.lenient().when(manager.getCache(CacheConfig.KANJI_DETAIL)).thenReturn(kanjiCacheSpy);
+
+        DictionaryServiceImpl impl = (DictionaryServiceImpl) dictionaryService;
+        impl.setCacheManager(manager);
+
+        WordDetailDto cached = WordDetailDto.builder()
+                .id(203L)
+                .kanji("兎苺")
+                .hiragana("うさぎいちご")
+                .hanViet("")
+                .kanjiBreakdown(List.of(
+                        KanjiBreakdownDto.builder().character("兎").pendingEnrichment(true).build(),
+                        KanjiBreakdownDto.builder().character("苺").pendingEnrichment(true).build()))
+                .build();
+        wordCache.put(203L, cached);
+
+        // Step 1: only 兎 resolved
+        kanjiCache.put("兎", KanjiBreakdownDto.builder()
+                .character("兎").strokeCount(8).hanViet("THỐ")
+                .pendingEnrichment(false).build());
+        WordDetailDto step1 = dictionaryService.getWordDetail(203L);
+        assertFalse(step1.getKanjiBreakdown().get(0).isPendingEnrichment());
+        assertTrue(step1.getKanjiBreakdown().get(1).isPendingEnrichment());
+        assertEquals("THỐ", step1.getHanViet());
+
+        // Step 2: 苺 also resolved
+        kanjiCache.put("苺", KanjiBreakdownDto.builder()
+                .character("苺").strokeCount(8).hanViet("MÔI")
+                .pendingEnrichment(false).build());
+        WordDetailDto step2 = dictionaryService.getWordDetail(203L);
+        assertFalse(step2.getKanjiBreakdown().get(0).isPendingEnrichment());
+        assertFalse(step2.getKanjiBreakdown().get(1).isPendingEnrichment());
+        assertEquals("THỐ MÔI", step2.getHanViet());
+
+        // Step 3: fast path should skip KANJI_DETAIL cache lookup completely
+        clearInvocations(kanjiCacheSpy);
+        WordDetailDto step3 = dictionaryService.getWordDetail(203L);
+        assertEquals("THỐ MÔI", step3.getHanViet());
+        verify(kanjiCacheSpy, never()).get(any(), eq(KanjiBreakdownDto.class));
+        verify(kanjiCacheSpy, never()).get(any());
+    }
+
+    @Test
+    @DisplayName("Should ignore cached kanji entries that are still unresolved or missing strokeCount")
+    void testGetWordDetailIgnoresUnresolvedKanjiInCache() {
+        ConcurrentMapCacheManager backing =
+                new ConcurrentMapCacheManager(CacheConfig.WORD_DETAIL, CacheConfig.KANJI_DETAIL);
+        Cache wordCache = backing.getCache(CacheConfig.WORD_DETAIL);
+        Cache kanjiCache = backing.getCache(CacheConfig.KANJI_DETAIL);
+        assertNotNull(wordCache);
+        assertNotNull(kanjiCache);
+        Cache wordCacheSpy = spy(wordCache);
+
+        CacheManager manager = mock(CacheManager.class);
+        when(manager.getCache(CacheConfig.WORD_DETAIL)).thenReturn(wordCacheSpy);
+        org.mockito.Mockito.lenient().when(manager.getCache(CacheConfig.KANJI_DETAIL)).thenReturn(kanjiCache);
+
+        DictionaryServiceImpl impl = (DictionaryServiceImpl) dictionaryService;
+        impl.setCacheManager(manager);
+
+        WordDetailDto original = WordDetailDto.builder()
+                .id(204L)
+                .kanji("兎")
+                .kanjiBreakdown(List.of(KanjiBreakdownDto.builder()
+                        .character("兎").strokeCount(null).pendingEnrichment(true).build()))
+                .build();
+        wordCache.put(204L, original);
+
+        // Case 1: strokeCount is null
+        kanjiCache.put("兎", KanjiBreakdownDto.builder()
+                .character("兎").strokeCount(null).pendingEnrichment(false).build());
+        WordDetailDto result1 = dictionaryService.getWordDetail(204L);
+        assertTrue(result1.getKanjiBreakdown().get(0).isPendingEnrichment());
+        verify(wordCacheSpy, never()).put(eq(204L), any());
+
+        // Case 2: pendingEnrichment is still true
+        kanjiCache.put("兎", KanjiBreakdownDto.builder()
+                .character("兎").strokeCount(8).pendingEnrichment(true).build());
+        WordDetailDto result2 = dictionaryService.getWordDetail(204L);
+        assertTrue(result2.getKanjiBreakdown().get(0).isPendingEnrichment());
+        verify(wordCacheSpy, never()).put(eq(204L), any());
+    }
+
+    @Test
+    @DisplayName("Should fail open when WORD_DETAIL or KANJI_DETAIL cache throws runtime exceptions")
+    void testGetWordDetailFailOpenWhenCacheThrowsRuntimeException() {
+        DictionaryServiceImpl impl = (DictionaryServiceImpl) dictionaryService;
+        CacheManager manager = mock(CacheManager.class);
+        Cache wordCache = mock(Cache.class);
+        Cache kanjiCache = mock(Cache.class);
+        when(manager.getCache(CacheConfig.WORD_DETAIL)).thenReturn(wordCache);
+        org.mockito.Mockito.lenient().when(manager.getCache(CacheConfig.KANJI_DETAIL)).thenReturn(kanjiCache);
+        impl.setCacheManager(manager);
+
+        // Case A: WORD_DETAIL get & put fail -> fallback to DB
+        DictionaryEntry entry = createMockWord(205L, "食べる", "たべる", "taberu", "v1", "ăn", (byte) 5);
+        when(entryRepository.findById(205L)).thenReturn(Optional.of(entry));
+        when(wordCache.get(eq(205L), eq(WordDetailDto.class))).thenThrow(new RuntimeException("redis down"));
+        org.mockito.Mockito.doThrow(new RuntimeException("redis down")).when(wordCache).put(eq(205L), any());
+
+        WordDetailDto fromDb = dictionaryService.getWordDetail(205L);
+        assertEquals(205L, fromDb.getId());
+        assertEquals("食べる", fromDb.getKanji());
+        verify(entryRepository, times(1)).findById(205L);
+
+        // Case B: KANJI_DETAIL get fails -> keep cached pending WordDetailDto without DB hit
+        WordDetailDto pendingCached = WordDetailDto.builder()
+                .id(206L)
+                .kanji("兎")
+                .kanjiBreakdown(List.of(KanjiBreakdownDto.builder()
+                        .character("兎").pendingEnrichment(true).build()))
+                .build();
+        when(wordCache.get(eq(206L), eq(WordDetailDto.class))).thenReturn(pendingCached);
+        when(kanjiCache.get(eq("兎"), eq(KanjiBreakdownDto.class))).thenThrow(new RuntimeException("redis down"));
+
+        WordDetailDto kept = dictionaryService.getWordDetail(206L);
+        assertEquals(206L, kept.getId());
+        assertTrue(kept.getKanjiBreakdown().get(0).isPendingEnrichment());
+        verify(entryRepository, never()).findById(206L);
+
+        // Case C: write-back put fails -> still return rehydrated DTO
+        WordDetailDto pendingCached2 = WordDetailDto.builder()
+                .id(207L)
+                .kanji("兎")
+                .kanjiBreakdown(List.of(KanjiBreakdownDto.builder()
+                        .character("兎").pendingEnrichment(true).build()))
+                .build();
+        when(wordCache.get(eq(207L), eq(WordDetailDto.class))).thenReturn(pendingCached2);
+        org.mockito.Mockito.reset(kanjiCache);
+        when(kanjiCache.get(eq("兎"), eq(KanjiBreakdownDto.class))).thenReturn(KanjiBreakdownDto.builder()
+                .character("兎").strokeCount(8).hanViet("THỐ").pendingEnrichment(false).build());
+        org.mockito.Mockito.doThrow(new RuntimeException("redis down")).when(wordCache).put(eq(207L), any());
+
+        WordDetailDto rehydratedWithoutWriteBack = dictionaryService.getWordDetail(207L);
+        assertFalse(rehydratedWithoutWriteBack.getKanjiBreakdown().get(0).isPendingEnrichment());
+        assertEquals(8, rehydratedWithoutWriteBack.getKanjiBreakdown().get(0).getStrokeCount());
+        assertEquals("THỐ", rehydratedWithoutWriteBack.getHanViet());
+    }
+
+    @Test
+    @DisplayName("Should not clear WORD_DETAIL cache when external kanji is fetched")
+    void testFetchExternalKanjiDoesNotClearWordDetailCache() {
+        ConcurrentMapCacheManager cacheManager =
+                new ConcurrentMapCacheManager(CacheConfig.WORD_DETAIL, CacheConfig.KANJI_DETAIL);
+        DictionaryServiceImpl impl = (DictionaryServiceImpl) dictionaryService;
+        impl.setCacheManager(cacheManager);
+
+        Cache wordCache = cacheManager.getCache(CacheConfig.WORD_DETAIL);
+        assertNotNull(wordCache);
+        WordDetailDto unrelated = WordDetailDto.builder().id(1L).kanji("食べる").build();
+        wordCache.put(1L, unrelated);
+
+        when(kanjiEntryRepository.findByCharacterText("蛍")).thenReturn(Optional.empty());
+        when(kanjiExternalApiService.fetchAndCacheKanji("蛍")).thenReturn(Optional.of(KanjiEntry.builder()
+                .id(999L).characterText("蛍").strokeCount(11).jlptLevel("N2")
+                .hanViet("").onReadings("ケイ").kunReadings("ほたる").meaning("firefly").build()));
+
+        KanjiBreakdownDto kanji = dictionaryService.getKanjiDetail("蛍");
+        assertEquals("蛍", kanji.getCharacter());
+        assertEquals(unrelated, wordCache.get(1L, WordDetailDto.class));
     }
 
     private DictionaryEntry createMockWord(

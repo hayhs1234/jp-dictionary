@@ -18,6 +18,7 @@ import com.jpdictionary.flashcard.entity.Flashcard;
 import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
+import com.jpdictionary.jlpt.dto.JlptCatalogSnapshot;
 import com.jpdictionary.jlpt.dto.JlptItemProgressDto;
 import com.jpdictionary.jlpt.dto.JlptLevelDetailDto;
 import com.jpdictionary.jlpt.dto.JlptLevelOverviewDto;
@@ -26,6 +27,7 @@ import com.jpdictionary.jlpt.dto.JlptQuizQuestionDto;
 import com.jpdictionary.jlpt.dto.JlptQuizResultDto;
 import com.jpdictionary.jlpt.dto.JlptTopicDetailDto;
 import com.jpdictionary.jlpt.dto.JlptTopicQuizDto;
+import com.jpdictionary.jlpt.dto.JlptTopicSnapshot;
 import com.jpdictionary.jlpt.dto.SaveTopicToFlashcardRequest;
 import com.jpdictionary.jlpt.dto.SaveTopicToFlashcardResponse;
 import com.jpdictionary.jlpt.dto.SubmitJlptQuizRequest;
@@ -42,7 +44,6 @@ import com.jpdictionary.jlpt.enums.JlptProgressStatus;
 import com.jpdictionary.jlpt.enums.JlptSkillType;
 import com.jpdictionary.jlpt.repository.JlptGrammarPointRepository;
 import com.jpdictionary.jlpt.repository.JlptQuizQuestionRepository;
-import com.jpdictionary.jlpt.repository.JlptTopicItemProjection;
 import com.jpdictionary.jlpt.repository.JlptTopicKanjiItemRepository;
 import com.jpdictionary.jlpt.repository.JlptTopicRepository;
 import com.jpdictionary.jlpt.repository.JlptTopicVocabItemRepository;
@@ -59,6 +60,7 @@ import org.springframework.security.access.AccessDeniedException;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -88,6 +90,9 @@ class JlptRoadmapServiceImplTest {
 
     @Mock
     private JlptQuizQuestionRepository quizQuestionRepository;
+
+    @Mock
+    private JlptCatalogCacheService catalogCacheService;
 
     @Mock
     private UserJlptItemProgressRepository itemProgressRepository;
@@ -207,14 +212,12 @@ class JlptRoadmapServiceImplTest {
 
     @Test
     void getRoadmapOverviewShouldReturnAllFiveLevelsWithN5AvailableAndProgress() {
-        when(topicRepository.findAllByPublishedTrueOrderByDisplayOrderAscIdAsc())
-                .thenReturn(List.of(vocabTopic, kanjiTopic, grammarTopic));
-        when(vocabItemRepository.findTopicItemPairsByLevel("N5"))
-                .thenReturn(List.of(pair(1L, 1L), pair(1L, 2L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N5"))
-                .thenReturn(List.of(pair(11L, 2L)));
-        when(grammarPointRepository.findTopicItemPairsByLevel("N5"))
-                .thenReturn(List.of(pair(21L, 1L)));
+        when(catalogCacheService.getRoadmapCatalog()).thenReturn(catalogOf(
+                List.of(vocabTopic, kanjiTopic, grammarTopic),
+                Map.of(1L, List.of(1L, 2L)),
+                Map.of(11L, List.of(2L)),
+                Map.of(21L, List.of(1L))
+        ));
 
         when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("user@komorebi.jp", "user@komorebi.jp"))
                 .thenReturn(Optional.of(learner));
@@ -251,8 +254,7 @@ class JlptRoadmapServiceImplTest {
 
     @Test
     void getLevelDetailShouldReturnUnavailableForN4AndThrowForUnknownLevel() {
-        when(topicRepository.findAllByJlptLevelAndPublishedTrueOrderBySkillTypeAscDisplayOrderAscIdAsc("N4"))
-                .thenReturn(List.of());
+        when(catalogCacheService.getRoadmapCatalog()).thenReturn(JlptCatalogSnapshot.empty());
 
         JlptLevelDetailDto n4Detail = jlptRoadmapService.getLevelDetail("n4", null);
         assertEquals("N4", n4Detail.getLevel());
@@ -311,7 +313,8 @@ class JlptRoadmapServiceImplTest {
                         .coreMeaningVi("đến").displayOrder(4).build()
         );
         when(vocabItemRepository.findAllWithEntryByTopicId(1L)).thenReturn(topicItems);
-        when(vocabItemRepository.findAllWithEntryByLevel("N5")).thenReturn(topicItems);
+        when(catalogCacheService.getVocabDistractorPool("N5"))
+                .thenReturn(List.of("ăn", "uống", "đi", "đến"));
 
         JlptTopicQuizDto quiz = jlptRoadmapService.getTopicQuiz(1L);
 
@@ -552,15 +555,12 @@ class JlptRoadmapServiceImplTest {
         JlptTopic n4Kanji = buildTopic(41L, "N4_KANJI_01", "N4", JlptSkillType.KANJI, "Gia đình N4");
         JlptTopic n4Grammar = buildTopic(51L, "N4_GRAMMAR_01", "N4", JlptSkillType.GRAMMAR, "Khả năng N4");
 
-        when(topicRepository.findAllByPublishedTrueOrderByDisplayOrderAscIdAsc())
-                .thenReturn(List.of(vocabTopic, kanjiTopic, grammarTopic, n4Vocab, n4Kanji, n4Grammar));
-        when(vocabItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of(pair(1L, 1L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of(pair(11L, 2L)));
-        when(grammarPointRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of(pair(21L, 1L)));
-        when(vocabItemRepository.findTopicItemPairsByLevel("N4"))
-                .thenReturn(List.of(pair(31L, 8187L), pair(31L, 8188L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(41L, 500L)));
-        when(grammarPointRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(51L, 43L)));
+        when(catalogCacheService.getRoadmapCatalog()).thenReturn(catalogOf(
+                List.of(vocabTopic, kanjiTopic, grammarTopic, n4Vocab, n4Kanji, n4Grammar),
+                Map.of(1L, List.of(1L), 31L, List.of(8187L, 8188L)),
+                Map.of(11L, List.of(2L), 41L, List.of(500L)),
+                Map.of(21L, List.of(1L), 51L, List.of(43L))
+        ));
 
         when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("user@komorebi.jp", "user@komorebi.jp"))
                 .thenReturn(Optional.of(learner));
@@ -607,11 +607,12 @@ class JlptRoadmapServiceImplTest {
         JlptTopic n4Kanji = buildTopic(41L, "N4_KANJI_01", "N4", JlptSkillType.KANJI, "Gia đình N4");
         JlptTopic n4Grammar = buildTopic(51L, "N4_GRAMMAR_01", "N4", JlptSkillType.GRAMMAR, "Khả năng N4");
 
-        when(topicRepository.findAllByJlptLevelAndPublishedTrueOrderBySkillTypeAscDisplayOrderAscIdAsc("N4"))
-                .thenReturn(List.of(n4Vocab, n4Kanji, n4Grammar));
-        when(vocabItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(31L, 8187L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(41L, 500L)));
-        when(grammarPointRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(51L, 43L)));
+        when(catalogCacheService.getRoadmapCatalog()).thenReturn(catalogOf(
+                List.of(n4Vocab, n4Kanji, n4Grammar),
+                Map.of(31L, List.of(8187L)),
+                Map.of(41L, List.of(500L)),
+                Map.of(51L, List.of(43L))
+        ));
 
         JlptLevelDetailDto n4Detail = jlptRoadmapService.getLevelDetail("n4", null);
         assertEquals("N4", n4Detail.getLevel());
@@ -636,7 +637,8 @@ class JlptRoadmapServiceImplTest {
         );
         when(topicRepository.findByIdAndPublishedTrue(31L)).thenReturn(Optional.of(n4Vocab));
         when(vocabItemRepository.findAllWithEntryByTopicId(31L)).thenReturn(n4Items);
-        when(vocabItemRepository.findAllWithEntryByLevel("N4")).thenReturn(n4Items);
+        when(catalogCacheService.getVocabDistractorPool("N4"))
+                .thenReturn(List.of("lời cảm ơn", "chào hỏi", "trả lời", "bàn bạc"));
 
         JlptTopicQuizDto n4Quiz = jlptRoadmapService.getTopicQuiz(31L);
         assertEquals("N4", n4Quiz.getJlptLevel());
@@ -645,7 +647,7 @@ class JlptRoadmapServiceImplTest {
             assertEquals(4, question.getOptions().size());
             assertEquals(4, question.getOptions().stream().distinct().count());
         }
-        verify(vocabItemRepository).findAllWithEntryByLevel("N4");
+        verify(catalogCacheService).getVocabDistractorPool("N4");
     }
 
     @Test
@@ -655,18 +657,12 @@ class JlptRoadmapServiceImplTest {
         JlptTopic n3Kanji = buildTopic(81L, "N3_KANJI_01", "N3", JlptSkillType.KANJI, "Chính trị & Pháp luật");
         JlptTopic n3Grammar = buildTopic(101L, "N3_GRAMMAR_01", "N3", JlptSkillType.GRAMMAR, "Thời điểm & Diễn biến");
 
-        when(topicRepository.findAllByPublishedTrueOrderByDisplayOrderAscIdAsc())
-                .thenReturn(List.of(vocabTopic, n4Vocab, n3Vocab, n3Kanji, n3Grammar));
-        when(vocabItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of(pair(1L, 1L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of());
-        when(grammarPointRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of());
-        when(vocabItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(31L, 8187L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of());
-        when(grammarPointRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of());
-        when(vocabItemRepository.findTopicItemPairsByLevel("N3"))
-                .thenReturn(List.of(pair(61L, 156L), pair(61L, 9001L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N3")).thenReturn(List.of(pair(81L, 420L)));
-        when(grammarPointRepository.findTopicItemPairsByLevel("N3")).thenReturn(List.of(pair(101L, 91L)));
+        when(catalogCacheService.getRoadmapCatalog()).thenReturn(catalogOf(
+                List.of(vocabTopic, n4Vocab, n3Vocab, n3Kanji, n3Grammar),
+                Map.of(1L, List.of(1L), 31L, List.of(8187L), 61L, List.of(156L, 9001L)),
+                Map.of(81L, List.of(420L)),
+                Map.of(101L, List.of(91L))
+        ));
 
         when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("user@komorebi.jp", "user@komorebi.jp"))
                 .thenReturn(Optional.of(learner));
@@ -703,8 +699,6 @@ class JlptRoadmapServiceImplTest {
         assertFalse(overview.get(3).isAvailable());
         assertFalse(overview.get(4).isAvailable());
 
-        when(topicRepository.findAllByJlptLevelAndPublishedTrueOrderBySkillTypeAscDisplayOrderAscIdAsc("N3"))
-                .thenReturn(List.of(n3Vocab, n3Kanji, n3Grammar));
         JlptLevelDetailDto n3Detail = jlptRoadmapService.getLevelDetail("n3", "user@komorebi.jp");
         assertTrue(n3Detail.isAvailable());
         assertEquals(1, n3Detail.getVocabTopics().size());
@@ -720,21 +714,12 @@ class JlptRoadmapServiceImplTest {
         JlptTopic n2Kanji = buildTopic(141L, "N2_KANJI_01", "N2", JlptSkillType.KANJI, "Chính trị & Pháp quyền");
         JlptTopic n2Grammar = buildTopic(161L, "N2_GRAMMAR_01", "N2", JlptSkillType.GRAMMAR, "Thời điểm N2");
 
-        when(topicRepository.findAllByPublishedTrueOrderByDisplayOrderAscIdAsc())
-                .thenReturn(List.of(vocabTopic, n4Vocab, n3Vocab, n2Vocab, n2Kanji, n2Grammar));
-        when(vocabItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of(pair(1L, 1L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of());
-        when(grammarPointRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of());
-        when(vocabItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(31L, 8187L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of());
-        when(grammarPointRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of());
-        when(vocabItemRepository.findTopicItemPairsByLevel("N3")).thenReturn(List.of(pair(61L, 9001L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N3")).thenReturn(List.of());
-        when(grammarPointRepository.findTopicItemPairsByLevel("N3")).thenReturn(List.of());
-        when(vocabItemRepository.findTopicItemPairsByLevel("N2"))
-                .thenReturn(List.of(pair(121L, 181L), pair(121L, 182L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N2")).thenReturn(List.of(pair(141L, 700L)));
-        when(grammarPointRepository.findTopicItemPairsByLevel("N2")).thenReturn(List.of(pair(161L, 161L)));
+        when(catalogCacheService.getRoadmapCatalog()).thenReturn(catalogOf(
+                List.of(vocabTopic, n4Vocab, n3Vocab, n2Vocab, n2Kanji, n2Grammar),
+                Map.of(1L, List.of(1L), 31L, List.of(8187L), 61L, List.of(9001L), 121L, List.of(181L, 182L)),
+                Map.of(141L, List.of(700L)),
+                Map.of(161L, List.of(161L))
+        ));
 
         when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("user@komorebi.jp", "user@komorebi.jp"))
                 .thenReturn(Optional.of(learner));
@@ -775,8 +760,6 @@ class JlptRoadmapServiceImplTest {
         assertFalse(n1.isAvailable());
         assertNull(n1.getRecommendedNextTopic());
 
-        when(topicRepository.findAllByJlptLevelAndPublishedTrueOrderBySkillTypeAscDisplayOrderAscIdAsc("N2"))
-                .thenReturn(List.of(n2Vocab, n2Kanji, n2Grammar));
         JlptLevelDetailDto n2Detail = jlptRoadmapService.getLevelDetail("n2", "user@komorebi.jp");
         assertTrue(n2Detail.isAvailable());
         assertEquals(1, n2Detail.getVocabTopics().size());
@@ -803,7 +786,8 @@ class JlptRoadmapServiceImplTest {
         );
         when(topicRepository.findByIdAndPublishedTrue(121L)).thenReturn(Optional.of(n2Vocab));
         when(vocabItemRepository.findAllWithEntryByTopicId(121L)).thenReturn(n2Items);
-        when(vocabItemRepository.findAllWithEntryByLevel("N2")).thenReturn(n2Items);
+        when(catalogCacheService.getVocabDistractorPool("N2"))
+                .thenReturn(List.of("ảnh hưởng", "duy trì", "xem xét, cân nhắc", "cải thiện"));
 
         JlptTopicQuizDto n2Quiz = jlptRoadmapService.getTopicQuiz(121L);
         assertEquals("N2", n2Quiz.getJlptLevel());
@@ -812,7 +796,7 @@ class JlptRoadmapServiceImplTest {
             assertEquals(4, question.getOptions().size());
             assertEquals(4, question.getOptions().stream().distinct().count());
         }
-        verify(vocabItemRepository).findAllWithEntryByLevel("N2");
+        verify(catalogCacheService).getVocabDistractorPool("N2");
     }
 
     @Test
@@ -824,24 +808,18 @@ class JlptRoadmapServiceImplTest {
         JlptTopic n1Kanji = buildTopic(201L, "N1_KANJI_01", "N1", JlptSkillType.KANJI, "Pháp quyền & Hiến chế");
         JlptTopic n1Grammar = buildTopic(221L, "N1_GRAMMAR_01", "N1", JlptSkillType.GRAMMAR, "Văn phong N1");
 
-        when(topicRepository.findAllByPublishedTrueOrderByDisplayOrderAscIdAsc())
-                .thenReturn(List.of(vocabTopic, n4Vocab, n3Vocab, n2Vocab, n1Vocab, n1Kanji, n1Grammar));
-        when(vocabItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of(pair(1L, 1L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of());
-        when(grammarPointRepository.findTopicItemPairsByLevel("N5")).thenReturn(List.of());
-        when(vocabItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of(pair(31L, 8187L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of());
-        when(grammarPointRepository.findTopicItemPairsByLevel("N4")).thenReturn(List.of());
-        when(vocabItemRepository.findTopicItemPairsByLevel("N3")).thenReturn(List.of(pair(61L, 9001L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N3")).thenReturn(List.of());
-        when(grammarPointRepository.findTopicItemPairsByLevel("N3")).thenReturn(List.of());
-        when(vocabItemRepository.findTopicItemPairsByLevel("N2")).thenReturn(List.of(pair(121L, 181L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N2")).thenReturn(List.of());
-        when(grammarPointRepository.findTopicItemPairsByLevel("N2")).thenReturn(List.of());
-        when(vocabItemRepository.findTopicItemPairsByLevel("N1"))
-                .thenReturn(List.of(pair(181L, 199L), pair(181L, 200L)));
-        when(kanjiItemRepository.findTopicItemPairsByLevel("N1")).thenReturn(List.of(pair(201L, 1100L)));
-        when(grammarPointRepository.findTopicItemPairsByLevel("N1")).thenReturn(List.of(pair(221L, 259L)));
+        when(catalogCacheService.getRoadmapCatalog()).thenReturn(catalogOf(
+                List.of(vocabTopic, n4Vocab, n3Vocab, n2Vocab, n1Vocab, n1Kanji, n1Grammar),
+                Map.of(
+                        1L, List.of(1L),
+                        31L, List.of(8187L),
+                        61L, List.of(9001L),
+                        121L, List.of(181L),
+                        181L, List.of(199L, 200L)
+                ),
+                Map.of(201L, List.of(1100L)),
+                Map.of(221L, List.of(259L))
+        ));
 
         when(userRepository.findByEmailIgnoreCaseOrUsernameIgnoreCase("user@komorebi.jp", "user@komorebi.jp"))
                 .thenReturn(Optional.of(learner));
@@ -879,8 +857,6 @@ class JlptRoadmapServiceImplTest {
         assertEquals(50, n1.getCompletionPercent());
         assertEquals(181L, n1.getRecommendedNextTopic().getId());
 
-        when(topicRepository.findAllByJlptLevelAndPublishedTrueOrderBySkillTypeAscDisplayOrderAscIdAsc("N1"))
-                .thenReturn(List.of(n1Vocab, n1Kanji, n1Grammar));
         JlptLevelDetailDto n1Detail = jlptRoadmapService.getLevelDetail("n1", "user@komorebi.jp");
         assertTrue(n1Detail.isAvailable());
         assertEquals(1, n1Detail.getVocabTopics().size());
@@ -907,7 +883,13 @@ class JlptRoadmapServiceImplTest {
         );
         when(topicRepository.findByIdAndPublishedTrue(181L)).thenReturn(Optional.of(n1Vocab));
         when(vocabItemRepository.findAllWithEntryByTopicId(181L)).thenReturn(n1Items);
-        when(vocabItemRepository.findAllWithEntryByLevel("N1")).thenReturn(n1Items);
+        when(catalogCacheService.getVocabDistractorPool("N1"))
+                .thenReturn(List.of(
+                        "giằng xé, xung đột nội tâm",
+                        "thỏa hiệp, nhượng bộ",
+                        "bao quát toàn diện",
+                        "tìm tòi, mày mò"
+                ));
 
         JlptTopicQuizDto n1Quiz = jlptRoadmapService.getTopicQuiz(181L);
         assertEquals("N1", n1Quiz.getJlptLevel());
@@ -916,7 +898,7 @@ class JlptRoadmapServiceImplTest {
             assertEquals(4, question.getOptions().size());
             assertEquals(4, question.getOptions().stream().distinct().count());
         }
-        verify(vocabItemRepository).findAllWithEntryByLevel("N1");
+        verify(catalogCacheService).getVocabDistractorPool("N1");
     }
 
     private JlptTopic buildTopic(Long id, String code, String level, JlptSkillType skill, String title) {
@@ -933,18 +915,18 @@ class JlptRoadmapServiceImplTest {
                 .build();
     }
 
-    private JlptTopicItemProjection pair(Long topicId, Long itemId) {
-        return new JlptTopicItemProjection() {
-            @Override
-            public Long getTopicId() {
-                return topicId;
-            }
-
-            @Override
-            public Long getItemId() {
-                return itemId;
-            }
-        };
+    private JlptCatalogSnapshot catalogOf(
+            List<JlptTopic> topics,
+            Map<Long, List<Long>> vocabMap,
+            Map<Long, List<Long>> kanjiMap,
+            Map<Long, List<Long>> grammarMap
+    ) {
+        return new JlptCatalogSnapshot(
+                topics.stream().map(JlptTopicSnapshot::from).toList(),
+                vocabMap,
+                kanjiMap,
+                grammarMap
+        );
     }
 
     private DictionaryEntry createSampleEntry(

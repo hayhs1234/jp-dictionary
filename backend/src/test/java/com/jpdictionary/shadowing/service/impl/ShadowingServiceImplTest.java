@@ -19,6 +19,7 @@ import com.jpdictionary.shadowing.provider.TranscriptProvider.TranscriptResult;
 import com.jpdictionary.shadowing.repository.ShadowingSegmentRepository;
 import com.jpdictionary.shadowing.repository.ShadowingVideoRepository;
 import com.jpdictionary.shadowing.repository.UserShadowingHistoryRepository;
+import com.jpdictionary.shadowing.repository.VideoSegmentCountProjection;
 import com.jpdictionary.shadowing.repository.VisibleHistoryRow;
 import com.jpdictionary.shadowing.service.ShadowingAnalysisService;
 import org.junit.jupiter.api.BeforeEach;
@@ -399,8 +400,10 @@ class ShadowingServiceImplTest {
                         pageable,
                         5
                 ));
-        when(segmentRepository.countByVideoId(101L)).thenReturn(8L);
-        when(segmentRepository.countByVideoId(102L)).thenReturn(15L);
+        when(segmentRepository.countByVideoIdIn(List.of(101L, 102L))).thenReturn(List.of(
+                segmentCount(101L, 8L),
+                segmentCount(102L, 15L)
+        ));
 
         ShadowingVideoPageDto result = service.listUserHistory("learner", 0, 2);
 
@@ -419,6 +422,7 @@ class ShadowingServiceImplTest {
         assertThat(result.getItems().get(1).getLastPositionMs()).isEqualTo(34_000);
         assertThat(result.getItems().get(1).getLastPracticedAt()).isEqualTo(older);
         assertThat(result.getItems().get(1).getSegmentCount()).isEqualTo(15L);
+        verify(segmentRepository, Mockito.times(1)).countByVideoIdIn(List.of(101L, 102L));
         verify(videoRepository, never()).findAllById(any());
     }
 
@@ -435,7 +439,100 @@ class ShadowingServiceImplTest {
         assertThat(result.getSize()).isEqualTo(2);
         assertThat(result.getTotalItems()).isEqualTo(3L);
         assertThat(result.getTotalPages()).isEqualTo(2);
+        verify(segmentRepository, never()).countByVideoIdIn(any());
         verify(videoRepository, never()).findAllById(any());
+    }
+
+    @Test
+    void listVisibleVideosBatchesSegmentCountsAndHistoryForAuthenticatedAndGuestUsers() {
+        ShadowingVideo v1 = ShadowingVideo.builder()
+                .id(101L).youtubeVideoId("vid00000101").title("V1")
+                .transcriptSource(TranscriptSource.YOUTUBE_MANUAL)
+                .viTranslationStatus(ViTranslationStatus.NONE)
+                .build();
+        ShadowingVideo v2 = ShadowingVideo.builder()
+                .id(102L).youtubeVideoId("vid00000102").title("V2")
+                .transcriptSource(TranscriptSource.YOUTUBE_AUTO)
+                .viTranslationStatus(ViTranslationStatus.NONE)
+                .build();
+        UserShadowingHistory h1 = UserShadowingHistory.builder()
+                .id(1L).userId(7L).videoId(101L).lastPositionMs(12_000)
+                .lastPracticedAt(LocalDateTime.of(2026, 12, 26, 20, 0))
+                .build();
+        when(videoRepository.searchVisibleVideos(eq(null), eq(null), eq(null), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(v1, v2), PageRequest.of(0, 12), 2));
+        when(segmentRepository.countByVideoIdIn(List.of(101L, 102L)))
+                .thenReturn(List.of(segmentCount(101L, 7L)));
+        when(historyRepository.findByUserIdAndVideoIdIn(7L, List.of(101L, 102L)))
+                .thenReturn(List.of(h1));
+
+        ShadowingVideoPageDto authPage = service.listVisibleVideos(null, null, null, 0, 12, "learner");
+        assertThat(authPage.getItems()).hasSize(2);
+        assertThat(authPage.getItems().get(0).getSegmentCount()).isEqualTo(7L);
+        assertThat(authPage.getItems().get(0).getLastPositionMs()).isEqualTo(12_000);
+        assertThat(authPage.getItems().get(1).getSegmentCount()).isZero();
+        assertThat(authPage.getItems().get(1).getLastPositionMs()).isNull();
+
+        verify(segmentRepository, Mockito.times(1)).countByVideoIdIn(List.of(101L, 102L));
+        verify(historyRepository, Mockito.times(1)).findByUserIdAndVideoIdIn(7L, List.of(101L, 102L));
+        verify(historyRepository, never()).findByUserIdAndVideoId(any(), any());
+
+        ShadowingVideoPageDto guestPage = service.listVisibleVideos(null, null, null, 0, 12, null);
+        assertThat(guestPage.getItems().get(0).getLastPositionMs()).isNull();
+        verify(historyRepository, Mockito.times(1)).findByUserIdAndVideoIdIn(any(), any());
+    }
+
+    @Test
+    void listAdminVideosBatchesSegmentCountsAndSkipsHistoryQueries() {
+        ShadowingVideo v1 = ShadowingVideo.builder()
+                .id(201L).youtubeVideoId("adm00000201").title("Admin 1")
+                .transcriptSource(TranscriptSource.YOUTUBE_MANUAL)
+                .viTranslationStatus(ViTranslationStatus.NONE)
+                .build();
+        ShadowingVideo v2 = ShadowingVideo.builder()
+                .id(202L).youtubeVideoId("adm00000202").title("Admin 2")
+                .transcriptSource(TranscriptSource.USER_UPLOAD)
+                .viTranslationStatus(ViTranslationStatus.NONE)
+                .build();
+        when(videoRepository.findAllByOrderByFeaturedDescCreatedAtDesc(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(v1, v2), PageRequest.of(0, 20), 2));
+        when(segmentRepository.countByVideoIdIn(List.of(201L, 202L)))
+                .thenReturn(List.of(segmentCount(201L, 11L), segmentCount(202L, 4L)));
+
+        ShadowingVideoPageDto page = service.listAdminVideos(0, 20);
+        assertThat(page.getItems()).hasSize(2);
+        assertThat(page.getItems().get(0).getSegmentCount()).isEqualTo(11L);
+        assertThat(page.getItems().get(1).getSegmentCount()).isEqualTo(4L);
+        verify(segmentRepository, Mockito.times(1)).countByVideoIdIn(List.of(201L, 202L));
+        verify(historyRepository, never()).findByUserIdAndVideoIdIn(any(), any());
+    }
+
+    @Test
+    void listVisibleAndAdminVideosSkipBatchQueriesWhenPageIsEmpty() {
+        when(videoRepository.searchVisibleVideos(eq(null), eq(null), eq(null), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 12), 0));
+        when(videoRepository.findAllByOrderByFeaturedDescCreatedAtDesc(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+
+        assertThat(service.listVisibleVideos(null, null, null, 0, 12, "learner").getItems()).isEmpty();
+        assertThat(service.listAdminVideos(0, 20).getItems()).isEmpty();
+
+        verify(segmentRepository, never()).countByVideoIdIn(any());
+        verify(historyRepository, never()).findByUserIdAndVideoIdIn(any(), any());
+    }
+
+    private VideoSegmentCountProjection segmentCount(Long videoId, long count) {
+        return new VideoSegmentCountProjection() {
+            @Override
+            public Long getVideoId() {
+                return videoId;
+            }
+
+            @Override
+            public long getSegmentCount() {
+                return count;
+            }
+        };
     }
 
     @Test

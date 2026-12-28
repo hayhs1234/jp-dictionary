@@ -32,6 +32,8 @@ public class RateLimitProperties {
     private Policy shadowingTranslate = new Policy(10, 60L);
     private Policy kanjiDetail = new Policy(30, 60L);
     private Policy kanjiExternal = new Policy(20, 60L);
+    private Policy jlptQuiz = new Policy(30, 60L);
+    private Policy jlptQuizSubmit = new Policy(20, 60L);
 
     @Getter
     @Setter
@@ -43,4 +45,3 @@ public class RateLimitProperties {
         private long windowSeconds = 60L;
     }
 }
-

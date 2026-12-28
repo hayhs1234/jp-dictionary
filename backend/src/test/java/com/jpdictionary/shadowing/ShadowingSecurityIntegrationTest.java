@@ -34,6 +34,7 @@ import com.jpdictionary.shadowing.provider.TranscriptProvider.TranscriptResult;
 import com.jpdictionary.shadowing.repository.ShadowingSegmentRepository;
 import com.jpdictionary.shadowing.repository.ShadowingVideoRepository;
 import com.jpdictionary.shadowing.repository.UserShadowingHistoryRepository;
+import com.jpdictionary.shadowing.repository.VideoSegmentCountProjection;
 import com.jpdictionary.shadowing.repository.VisibleHistoryRow;
 import com.jpdictionary.shadowing.service.ShadowingAnalysisService;
 import com.jpdictionary.shadowing.service.impl.ShadowingTranslationHelper;
@@ -248,7 +249,8 @@ class ShadowingSecurityIntegrationTest {
     void publicGetEndpointsSupportGuestAndAuthenticatedUsers() throws Exception {
         when(shadowingVideoRepository.searchVisibleVideos(eq(true), eq("N4"), eq("Hội thoại"), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(publicVideo)));
-        when(shadowingSegmentRepository.countByVideoId(10L)).thenReturn(1L);
+        when(shadowingSegmentRepository.countByVideoIdIn(List.of(10L)))
+                .thenReturn(List.of(segmentCount(10L, 1L)));
         when(shadowingVideoRepository.findByIdAndHiddenFalse(10L)).thenReturn(Optional.of(publicVideo));
         when(shadowingVideoRepository.findByIdAndHiddenFalse(99L)).thenReturn(Optional.empty());
         when(shadowingSegmentRepository.findByVideoIdOrderBySeqIndexAsc(10L)).thenReturn(List.of(firstSegment));
@@ -290,6 +292,17 @@ class ShadowingSecurityIntegrationTest {
         String learnerToken = loginAndGetToken("shadow_learner", "User@123");
         when(userShadowingHistoryRepository.findByUserIdAndVideoId(1L, 10L))
                 .thenReturn(Optional.of(learnerHistory));
+        when(userShadowingHistoryRepository.findByUserIdAndVideoIdIn(1L, List.of(10L)))
+                .thenReturn(List.of(learnerHistory));
+
+        mockMvc.perform(get("/shadowing/videos")
+                        .param("jlptLevel", "n4")
+                        .param("featured", "true")
+                        .param("q", "Hội thoại")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + learnerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].id").value(10))
+                .andExpect(jsonPath("$.data.items[0].lastPositionMs").value(15000));
 
         mockMvc.perform(get("/shadowing/videos/10")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + learnerToken))
@@ -485,7 +498,8 @@ class ShadowingSecurityIntegrationTest {
 
         when(userShadowingHistoryRepository.findVisibleHistoryByUserId(eq(1L), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(new VisibleHistoryRow(learnerHistory, publicVideo))));
-        when(shadowingSegmentRepository.countByVideoId(10L)).thenReturn(1L);
+        when(shadowingSegmentRepository.countByVideoIdIn(List.of(10L)))
+                .thenReturn(List.of(segmentCount(10L, 1L)));
 
         mockMvc.perform(get("/shadowing/history")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + learnerToken))
@@ -528,7 +542,8 @@ class ShadowingSecurityIntegrationTest {
 
         when(shadowingVideoRepository.findAllByOrderByFeaturedDescCreatedAtDesc(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(publicVideo)));
-        when(shadowingSegmentRepository.countByVideoId(10L)).thenReturn(1L);
+        when(shadowingSegmentRepository.countByVideoIdIn(List.of(10L)))
+                .thenReturn(List.of(segmentCount(10L, 1L)));
         when(shadowingVideoRepository.findById(10L)).thenReturn(Optional.of(publicVideo));
         when(shadowingVideoRepository.findById(999L)).thenReturn(Optional.empty());
         when(shadowingVideoRepository.save(any(ShadowingVideo.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -605,6 +620,20 @@ class ShadowingSecurityIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("title", "T".repeat(256)))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.title").exists());
+    }
+
+    private VideoSegmentCountProjection segmentCount(Long videoId, long count) {
+        return new VideoSegmentCountProjection() {
+            @Override
+            public Long getVideoId() {
+                return videoId;
+            }
+
+            @Override
+            public long getSegmentCount() {
+                return count;
+            }
+        };
     }
 
     private String loginAndGetToken(String identifier, String password) throws Exception {

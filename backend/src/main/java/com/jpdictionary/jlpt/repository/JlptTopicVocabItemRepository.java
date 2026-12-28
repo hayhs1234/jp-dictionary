@@ -17,16 +17,15 @@ public interface JlptTopicVocabItemRepository extends JpaRepository<JlptTopicVoc
             + "ORDER BY v.displayOrder ASC, v.id ASC")
     List<JlptTopicVocabItem> findAllWithEntryByTopicId(@Param("topicId") Long topicId);
 
-    @Query("SELECT v FROM JlptTopicVocabItem v "
-            + "JOIN FETCH v.dictionaryEntry "
+    @Query("SELECT DISTINCT TRIM(v.coreMeaningVi) FROM JlptTopicVocabItem v "
             + "WHERE v.topic.jlptLevel = :level AND v.topic.published = true "
-            + "ORDER BY v.topic.displayOrder ASC, v.displayOrder ASC, v.id ASC")
-    List<JlptTopicVocabItem> findAllWithEntryByLevel(@Param("level") String level);
+            + "AND v.coreMeaningVi IS NOT NULL AND TRIM(v.coreMeaningVi) <> ''")
+    List<String> findDistinctCoreMeaningsByLevel(@Param("level") String level);
 
     @Query("SELECT v.topic.id AS topicId, v.dictionaryEntry.id AS itemId "
             + "FROM JlptTopicVocabItem v "
-            + "WHERE v.topic.jlptLevel = :level AND v.topic.published = true")
-    List<JlptTopicItemProjection> findTopicItemPairsByLevel(@Param("level") String level);
+            + "WHERE v.topic.published = true")
+    List<JlptTopicItemProjection> findAllPublishedTopicItemPairs();
 
     boolean existsByDictionaryEntryId(Long dictionaryEntryId);
 }

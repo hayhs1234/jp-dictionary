@@ -19,7 +19,7 @@ public interface JlptGrammarPointRepository extends JpaRepository<JlptGrammarPoi
 
     @Query("SELECT g.topic.id AS topicId, g.id AS itemId "
             + "FROM JlptGrammarPoint g "
-            + "WHERE g.topic.jlptLevel = :level AND g.topic.published = true")
-    List<JlptTopicItemProjection> findTopicItemPairsByLevel(@Param("level") String level);
+            + "WHERE g.topic.published = true")
+    List<JlptTopicItemProjection> findAllPublishedTopicItemPairs();
 }
 

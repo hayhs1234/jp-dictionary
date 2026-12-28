@@ -7,6 +7,7 @@ import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
 import com.jpdictionary.dictionary.dto.SuggestionDto;
 import com.jpdictionary.dictionary.dto.WordDetailDto;
 import com.jpdictionary.dictionary.dto.WordPageDto;
+import com.jpdictionary.jlpt.dto.JlptCatalogSnapshot;
 import com.jpdictionary.translation.dto.TranslateResponseDto;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.cache.CacheManager;
@@ -36,10 +37,13 @@ public class CacheConfig {
     public static final String KANJI_DETAIL = "kanjiDetail";
     public static final String TRENDING_KANJI = "trendingKanji";
     public static final String TRANSLATION_RESULT = "translationResult";
+    public static final String JLPT_ROADMAP_CATALOG = "jlptRoadmapCatalog";
+    public static final String JLPT_QUIZ_DISTRACTORS = "jlptQuizDistractors";
 
     private static final Duration SEARCH_TTL = Duration.ofMinutes(10);
     private static final Duration DETAIL_TTL = Duration.ofMinutes(30);
     private static final Duration KANJI_TTL = Duration.ofHours(6);
+    private static final Duration JLPT_CATALOG_TTL = Duration.ofHours(6);
     private static final Duration TRANSLATION_TTL = Duration.ofHours(24);
 
     @Configuration
@@ -55,7 +59,9 @@ public class CacheConfig {
                     buildCaffeineCache(WORD_DETAIL, DETAIL_TTL, 10_000),
                     buildCaffeineCache(KANJI_DETAIL, KANJI_TTL, 5_000),
                     buildCaffeineCache(TRENDING_KANJI, DETAIL_TTL, 10),
-                    buildCaffeineCache(TRANSLATION_RESULT, TRANSLATION_TTL, 5_000)
+                    buildCaffeineCache(TRANSLATION_RESULT, TRANSLATION_TTL, 5_000),
+                    buildCaffeineCache(JLPT_ROADMAP_CATALOG, JLPT_CATALOG_TTL, 2),
+                    buildCaffeineCache(JLPT_QUIZ_DISTRACTORS, JLPT_CATALOG_TTL, 20)
             ));
             return manager;
         }
@@ -78,6 +84,8 @@ public class CacheConfig {
                     .constructCollectionType(List.class, SuggestionDto.class);
             JavaType kanjiListType = objectMapper.getTypeFactory()
                     .constructCollectionType(List.class, KanjiBreakdownDto.class);
+            JavaType stringListType = objectMapper.getTypeFactory()
+                    .constructCollectionType(List.class, String.class);
 
             Map<String, RedisCacheConfiguration> cacheConfigs = Map.of(
                     WORD_SEARCH, buildRedisConfig(
@@ -89,7 +97,10 @@ public class CacheConfig {
                             objectMapper, objectMapper.constructType(KanjiBreakdownDto.class), KANJI_TTL),
                     TRENDING_KANJI, buildRedisConfig(objectMapper, kanjiListType, DETAIL_TTL),
                     TRANSLATION_RESULT, buildRedisConfig(
-                            objectMapper, objectMapper.constructType(TranslateResponseDto.class), TRANSLATION_TTL)
+                            objectMapper, objectMapper.constructType(TranslateResponseDto.class), TRANSLATION_TTL),
+                    JLPT_ROADMAP_CATALOG, buildRedisConfig(
+                            objectMapper, objectMapper.constructType(JlptCatalogSnapshot.class), JLPT_CATALOG_TTL),
+                    JLPT_QUIZ_DISTRACTORS, buildRedisConfig(objectMapper, stringListType, JLPT_CATALOG_TTL)
             );
 
             return RedisCacheManager.builder(connectionFactory)

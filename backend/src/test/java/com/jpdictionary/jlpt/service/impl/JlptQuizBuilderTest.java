@@ -63,7 +63,12 @@ class JlptQuizBuilderTest {
                                 JlptTopicKanjiItem.builder().id(4L).topic(topic).kanjiEntry(kanSun).displayOrder(4)
                                                 .build());
 
-                List<JlptQuizQuestionDto> questions = JlptQuizBuilder.buildKanjiQuestions(items, items);
+                List<String> levelPool = List.of(
+                                "QUAN (cửa ải, quan hệ)",
+                                "QUAN (quan chức, cơ quan nhà nước)",
+                                "Quốc tự (ruộng cạn, nương rẫy)",
+                                "NHẬT (Mặt trời, ngày)");
+                List<JlptQuizQuestionDto> questions = JlptQuizBuilder.buildKanjiQuestions(items, levelPool);
                 assertEquals(4, questions.size());
 
                 Map<String, JlptQuizQuestionDto> byKey = questions.stream()
@@ -137,7 +142,7 @@ class JlptQuizBuilderTest {
                                 JlptTopicKanjiItem.builder().id(14L).topic(n2Topic)
                                                 .kanjiEntry(kanMeasure).displayOrder(4).build());
 
-                List<JlptQuizQuestionDto> questions = JlptQuizBuilder.buildKanjiQuestions(items, items);
+                List<JlptQuizQuestionDto> questions = JlptQuizBuilder.buildKanjiQuestions(items, List.of());
                 assertEquals(4, questions.size());
                 for (JlptQuizQuestionDto q : questions) {
                         assertEquals(4, q.getOptions().size());
@@ -184,7 +189,9 @@ class JlptQuizBuilderTest {
                                 JlptTopicKanjiItem.builder().id(24L).topic(n1Topic)
                                                 .kanjiEntry(kanEntangle).displayOrder(4).build());
 
-                List<JlptQuizQuestionDto> questions = JlptQuizBuilder.buildKanjiQuestions(items, items);
+                List<JlptQuizQuestionDto> questions = JlptQuizBuilder.buildKanjiQuestions(
+                                items,
+                                List.of("HIỂN (rõ rệt, hiển hiện)"));
                 assertEquals(4, questions.size());
                 for (JlptQuizQuestionDto q : questions) {
                         assertEquals(4, q.getOptions().size());
@@ -192,6 +199,67 @@ class JlptQuizBuilderTest {
                 }
                 assertEquals("HIỂN (rõ rệt, hiển hiện)", JlptQuizBuilder.formatKanjiQuizAnswer(kanManifest));
                 assertEquals("CÁT (sắn dây, rắc rối giằng xé)", JlptQuizBuilder.formatKanjiQuizAnswer(kanEntangle));
+        }
+
+        @Test
+        void buildVocabQuestionsShouldMergeLevelPoolAndFallbackToTopicItems() {
+                JlptTopic topic = JlptTopic.builder()
+                                .id(1L)
+                                .code("N5_VOCAB_01")
+                                .jlptLevel("N5")
+                                .skillType(JlptSkillType.VOCAB)
+                                .title("Động từ")
+                                .build();
+                com.jpdictionary.dictionary.entity.DictionaryEntry e1 = buildVocabEntry(1L, "食べる", "たべる");
+                com.jpdictionary.dictionary.entity.DictionaryEntry e2 = buildVocabEntry(2L, "飲む", "のむ");
+                com.jpdictionary.dictionary.entity.DictionaryEntry e3 = buildVocabEntry(3L, "行く", "いく");
+                com.jpdictionary.dictionary.entity.DictionaryEntry e4 = buildVocabEntry(4L, "来る", "くる");
+
+                List<com.jpdictionary.jlpt.entity.JlptTopicVocabItem> items = List.of(
+                                buildVocabItem(1L, topic, e1, "ăn"),
+                                buildVocabItem(2L, topic, e2, "uống"),
+                                buildVocabItem(3L, topic, e3, "đi"),
+                                buildVocabItem(4L, topic, e4, "đến"));
+
+                List<JlptQuizQuestionDto> fromFallback = JlptQuizBuilder.buildVocabQuestions(
+                                items, List.of("  ăn  ", ""));
+                assertEquals(4, fromFallback.size());
+                for (JlptQuizQuestionDto q : fromFallback) {
+                        assertEquals(4, q.getOptions().size());
+                        assertEquals(4, q.getOptions().stream().distinct().count());
+                }
+
+                List<JlptQuizQuestionDto> fromPool = JlptQuizBuilder.buildVocabQuestions(
+                                List.of(items.get(0)), List.of("ngủ", "chạy", "đọc", "ăn"));
+                assertEquals(1, fromPool.size());
+                assertEquals(4, fromPool.get(0).getOptions().size());
+                assertEquals(4, fromPool.get(0).getOptions().stream().distinct().count());
+                assertTrue(fromPool.get(0).getOptions().contains("ăn"));
+        }
+
+        private static com.jpdictionary.dictionary.entity.DictionaryEntry buildVocabEntry(
+                        Long id, String written, String reading) {
+                com.jpdictionary.dictionary.entity.DictionaryEntry entry =
+                                com.jpdictionary.dictionary.entity.DictionaryEntry.builder().id(id).build();
+                entry.setForms(List.of(com.jpdictionary.dictionary.entity.DictionaryForm.builder()
+                                .entry(entry).writtenForm(written).isPrimary(true).displayOrder(1).build()));
+                entry.setReadings(List.of(com.jpdictionary.dictionary.entity.DictionaryReading.builder()
+                                .entry(entry).reading(reading).isPrimary(true).displayOrder(1).build()));
+                return entry;
+        }
+
+        private static com.jpdictionary.jlpt.entity.JlptTopicVocabItem buildVocabItem(
+                        Long id,
+                        JlptTopic topic,
+                        com.jpdictionary.dictionary.entity.DictionaryEntry entry,
+                        String meaning) {
+                return com.jpdictionary.jlpt.entity.JlptTopicVocabItem.builder()
+                                .id(id)
+                                .topic(topic)
+                                .dictionaryEntry(entry)
+                                .coreMeaningVi(meaning)
+                                .displayOrder(id.intValue())
+                                .build();
         }
 
         private static KanjiEntry buildKanji(Long id, String ch, String hv, String meaning) {

@@ -42,7 +42,7 @@ final class JlptQuizBuilder {
 
     static List<JlptQuizQuestionDto> buildVocabQuestions(
             List<JlptTopicVocabItem> topicItems,
-            List<JlptTopicVocabItem> levelPool
+            List<String> levelMeaningPool
     ) {
         if (topicItems == null || topicItems.isEmpty()) {
             return Collections.emptyList();
@@ -51,7 +51,10 @@ final class JlptQuizBuilder {
         Collections.shuffle(picked);
         int limit = Math.min(MAX_DYNAMIC_QUESTIONS, picked.size());
 
-        List<String> meaningPool = collectDistinctVocabMeanings(levelPool, topicItems);
+        List<String> meaningPool = mergeDistinctDistractors(
+                levelMeaningPool,
+                extractVocabMeanings(topicItems)
+        );
         List<JlptQuizQuestionDto> result = new ArrayList<>(limit);
         for (int i = 0; i < limit; i++) {
             JlptTopicVocabItem item = picked.get(i);
@@ -73,7 +76,7 @@ final class JlptQuizBuilder {
 
     static List<JlptQuizQuestionDto> buildKanjiQuestions(
             List<JlptTopicKanjiItem> topicItems,
-            List<JlptTopicKanjiItem> levelPool
+            List<String> levelAnswerPool
     ) {
         if (topicItems == null || topicItems.isEmpty()) {
             return Collections.emptyList();
@@ -82,7 +85,10 @@ final class JlptQuizBuilder {
         Collections.shuffle(picked);
         int limit = Math.min(MAX_DYNAMIC_QUESTIONS, picked.size());
 
-        List<String> hanVietPool = collectDistinctKanjiAnswers(levelPool, topicItems);
+        List<String> hanVietPool = mergeDistinctDistractors(
+                levelAnswerPool,
+                extractKanjiAnswers(topicItems)
+        );
         List<JlptQuizQuestionDto> result = new ArrayList<>(limit);
         for (int i = 0; i < limit; i++) {
             KanjiEntry kanji = picked.get(i).getKanjiEntry();
@@ -187,34 +193,42 @@ final class JlptQuizBuilder {
         return feedback;
     }
 
-    private static List<String> collectDistinctVocabMeanings(
-            List<JlptTopicVocabItem> levelPool,
-            List<JlptTopicVocabItem> fallbackPool
+    private static List<String> mergeDistinctDistractors(
+            List<String> levelPool,
+            List<String> fallbackPool
     ) {
-        List<JlptTopicVocabItem> source = (levelPool == null || levelPool.isEmpty()) ? fallbackPool : levelPool;
-        Set<String> meanings = new LinkedHashSet<>();
-        for (JlptTopicVocabItem item : source) {
-            String meaning = JlptEntryMapper.extractMeaningVi(item.getDictionaryEntry(), item.getCoreMeaningVi());
-            if (!meaning.isBlank()) {
-                meanings.add(meaning);
-            }
-        }
-        return new ArrayList<>(meanings);
+        Set<String> merged = new LinkedHashSet<>();
+        addNonBlank(merged, levelPool);
+        addNonBlank(merged, fallbackPool);
+        return new ArrayList<>(merged);
     }
 
-    private static List<String> collectDistinctKanjiAnswers(
-            List<JlptTopicKanjiItem> levelPool,
-            List<JlptTopicKanjiItem> fallbackPool
-    ) {
-        List<JlptTopicKanjiItem> source = (levelPool == null || levelPool.isEmpty()) ? fallbackPool : levelPool;
-        Set<String> answers = new LinkedHashSet<>();
-        for (JlptTopicKanjiItem item : source) {
-            String answer = formatKanjiQuizAnswer(item.getKanjiEntry());
-            if (!answer.isBlank()) {
-                answers.add(answer);
+    private static void addNonBlank(Set<String> target, List<String> values) {
+        if (values == null) {
+            return;
+        }
+        for (String value : values) {
+            String normalized = normalizeText(value);
+            if (!normalized.isEmpty()) {
+                target.add(normalized);
             }
         }
-        return new ArrayList<>(answers);
+    }
+
+    private static List<String> extractVocabMeanings(List<JlptTopicVocabItem> topicItems) {
+        List<String> meanings = new ArrayList<>(topicItems.size());
+        for (JlptTopicVocabItem item : topicItems) {
+            meanings.add(JlptEntryMapper.extractMeaningVi(item.getDictionaryEntry(), item.getCoreMeaningVi()));
+        }
+        return meanings;
+    }
+
+    private static List<String> extractKanjiAnswers(List<JlptTopicKanjiItem> topicItems) {
+        List<String> answers = new ArrayList<>(topicItems.size());
+        for (JlptTopicKanjiItem item : topicItems) {
+            answers.add(formatKanjiQuizAnswer(item.getKanjiEntry()));
+        }
+        return answers;
     }
 
     private static List<String> pickOptions(String correctAnswer, List<String> pool) {
@@ -268,8 +282,12 @@ final class JlptQuizBuilder {
         if (kanji == null) {
             return "";
         }
-        String hv = normalizeText(kanji.getHanViet());
-        String shortMeaning = summarizeKanjiMeaning(kanji.getMeaning());
+        return formatKanjiQuizAnswer(kanji.getHanViet(), kanji.getMeaning());
+    }
+
+    static String formatKanjiQuizAnswer(String rawHanViet, String rawMeaning) {
+        String hv = normalizeText(rawHanViet);
+        String shortMeaning = summarizeKanjiMeaning(rawMeaning);
         if (hv.isBlank() || "-".equals(hv)) {
             return shortMeaning.isBlank() ? hv : "Quốc tự (" + shortMeaning + ")";
         }

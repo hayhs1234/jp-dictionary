@@ -25,6 +25,7 @@ import com.jpdictionary.shadowing.provider.TranscriptProvider.TranscriptResult;
 import com.jpdictionary.shadowing.repository.ShadowingSegmentRepository;
 import com.jpdictionary.shadowing.repository.ShadowingVideoRepository;
 import com.jpdictionary.shadowing.repository.UserShadowingHistoryRepository;
+import com.jpdictionary.shadowing.repository.VideoSegmentCountProjection;
 import com.jpdictionary.shadowing.repository.VisibleHistoryRow;
 import com.jpdictionary.shadowing.service.ShadowingAnalysisService;
 import com.jpdictionary.shadowing.service.ShadowingService;
@@ -42,8 +43,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -73,9 +76,16 @@ public class ShadowingServiceImpl implements ShadowingService {
         Pageable pageable = PageRequest.of(Math.max(0, page), clampPageSize(size));
         Page<ShadowingVideo> videoPage = videoRepository.searchVisibleVideos(
                 featured, normalizedLevel, normalizedQuery, pageable);
+        List<ShadowingVideo> videos = videoPage.getContent();
+        List<Long> videoIds = videos.stream().map(ShadowingVideo::getId).toList();
         Long userId = resolveOptionalUserId(userIdentifier);
-        List<ShadowingVideoSummaryDto> items = videoPage.getContent().stream()
-                .map(video -> toSummaryDto(video, findHistory(userId, video.getId())))
+        Map<Long, Long> segmentCounts = loadSegmentCounts(videoIds);
+        Map<Long, UserShadowingHistory> historyByVideoId = loadHistoryMap(userId, videoIds);
+        List<ShadowingVideoSummaryDto> items = videos.stream()
+                .map(video -> toSummaryDto(
+                        video,
+                        historyByVideoId.get(video.getId()),
+                        segmentCounts.getOrDefault(video.getId(), 0L)))
                 .toList();
         return ShadowingVideoPageDto.builder()
                 .items(items)
@@ -219,8 +229,14 @@ public class ShadowingServiceImpl implements ShadowingService {
         Pageable pageable = PageRequest.of(Math.max(0, page), clampPageSize(size));
         Page<VisibleHistoryRow> historyPage =
                 historyRepository.findVisibleHistoryByUserId(userId, pageable);
-        List<ShadowingVideoSummaryDto> items = historyPage.getContent().stream()
-                .map(row -> toSummaryDto(row.video(), row.history()))
+        List<VisibleHistoryRow> rows = historyPage.getContent();
+        List<Long> videoIds = rows.stream().map(row -> row.video().getId()).toList();
+        Map<Long, Long> segmentCounts = loadSegmentCounts(videoIds);
+        List<ShadowingVideoSummaryDto> items = rows.stream()
+                .map(row -> toSummaryDto(
+                        row.video(),
+                        row.history(),
+                        segmentCounts.getOrDefault(row.video().getId(), 0L)))
                 .toList();
         return ShadowingVideoPageDto.builder()
                 .items(items)
@@ -245,8 +261,11 @@ public class ShadowingServiceImpl implements ShadowingService {
     public ShadowingVideoPageDto listAdminVideos(int page, int size) {
         Pageable pageable = PageRequest.of(Math.max(0, page), clampPageSize(size));
         Page<ShadowingVideo> videoPage = videoRepository.findAllByOrderByFeaturedDescCreatedAtDesc(pageable);
-        List<ShadowingVideoSummaryDto> items = videoPage.getContent().stream()
-                .map(video -> toSummaryDto(video, null))
+        List<ShadowingVideo> videos = videoPage.getContent();
+        List<Long> videoIds = videos.stream().map(ShadowingVideo::getId).toList();
+        Map<Long, Long> segmentCounts = loadSegmentCounts(videoIds);
+        List<ShadowingVideoSummaryDto> items = videos.stream()
+                .map(video -> toSummaryDto(video, null, segmentCounts.getOrDefault(video.getId(), 0L)))
                 .toList();
         return ShadowingVideoPageDto.builder()
                 .items(items)
@@ -412,6 +431,28 @@ public class ShadowingServiceImpl implements ShadowingService {
                 && durationMs - positionMs <= RESUME_COMPLETE_REMAINING_MS);
     }
 
+    private Map<Long, Long> loadSegmentCounts(List<Long> videoIds) {
+        if (videoIds.isEmpty()) {
+            return Map.of();
+        }
+        return segmentRepository.countByVideoIdIn(videoIds).stream()
+                .collect(Collectors.toMap(
+                        VideoSegmentCountProjection::getVideoId,
+                        VideoSegmentCountProjection::getSegmentCount,
+                        Long::sum));
+    }
+
+    private Map<Long, UserShadowingHistory> loadHistoryMap(Long userId, List<Long> videoIds) {
+        if (userId == null || videoIds.isEmpty()) {
+            return Map.of();
+        }
+        return historyRepository.findByUserIdAndVideoIdIn(userId, videoIds).stream()
+                .collect(Collectors.toMap(
+                        UserShadowingHistory::getVideoId,
+                        history -> history,
+                        (first, second) -> first));
+    }
+
     private UserShadowingHistory findHistory(Long userId, Long videoId) {
         if (userId == null) {
             return null;
@@ -452,7 +493,8 @@ public class ShadowingServiceImpl implements ShadowingService {
         return Math.min(Math.max(1, size), 50);
     }
 
-    private ShadowingVideoSummaryDto toSummaryDto(ShadowingVideo video, UserShadowingHistory history) {
+    private ShadowingVideoSummaryDto toSummaryDto(
+            ShadowingVideo video, UserShadowingHistory history, long segmentCount) {
         return ShadowingVideoSummaryDto.builder()
                 .id(video.getId())
                 .youtubeVideoId(video.getYoutubeVideoId())
@@ -465,7 +507,7 @@ public class ShadowingServiceImpl implements ShadowingService {
                 .viTranslationStatus(video.getViTranslationStatus().name())
                 .featured(video.isFeatured())
                 .hidden(video.isHidden())
-                .segmentCount(segmentRepository.countByVideoId(video.getId()))
+                .segmentCount(segmentCount)
                 .lastPositionMs(history != null ? history.getLastPositionMs() : null)
                 .lastPracticedAt(history != null ? history.getLastPracticedAt() : null)
                 .createdAt(video.getCreatedAt())

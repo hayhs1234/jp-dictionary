@@ -17,16 +17,15 @@ public interface JlptTopicKanjiItemRepository extends JpaRepository<JlptTopicKan
             + "ORDER BY k.displayOrder ASC, k.id ASC")
     List<JlptTopicKanjiItem> findAllWithKanjiByTopicId(@Param("topicId") Long topicId);
 
-    @Query("SELECT k FROM JlptTopicKanjiItem k "
-            + "JOIN FETCH k.kanjiEntry "
-            + "WHERE k.topic.jlptLevel = :level AND k.topic.published = true "
-            + "ORDER BY k.topic.displayOrder ASC, k.displayOrder ASC, k.id ASC")
-    List<JlptTopicKanjiItem> findAllWithKanjiByLevel(@Param("level") String level);
+    @Query("SELECT k.kanjiEntry.hanViet AS hanViet, k.kanjiEntry.meaning AS meaning "
+            + "FROM JlptTopicKanjiItem k "
+            + "WHERE k.topic.jlptLevel = :level AND k.topic.published = true")
+    List<JlptKanjiAnswerProjection> findKanjiAnswerSourcesByLevel(@Param("level") String level);
 
     @Query("SELECT k.topic.id AS topicId, k.kanjiEntry.id AS itemId "
             + "FROM JlptTopicKanjiItem k "
-            + "WHERE k.topic.jlptLevel = :level AND k.topic.published = true")
-    List<JlptTopicItemProjection> findTopicItemPairsByLevel(@Param("level") String level);
+            + "WHERE k.topic.published = true")
+    List<JlptTopicItemProjection> findAllPublishedTopicItemPairs();
 
     boolean existsByKanjiEntryId(Long kanjiEntryId);
 }

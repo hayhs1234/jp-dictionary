@@ -24,6 +24,9 @@ import java.util.Locale;
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final String KANJI_DETAIL_PREFIX = "/dictionary/kanji/";
+    private static final String JLPT_TOPICS_PREFIX = "/jlpt/topics/";
+    private static final String JLPT_QUIZ_SUFFIX = "/quiz";
+    private static final String JLPT_QUIZ_SUBMIT_SUFFIX = "/quiz/submit";
 
     private final RateLimitService rateLimitService;
     private final RateLimitProperties properties;
@@ -82,10 +85,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (HttpMethod.POST.matches(method)) {
             return resolvePostRule(request, path);
         }
-        if (HttpMethod.GET.matches(method)
-                && path.startsWith(KANJI_DETAIL_PREFIX)
+        if (HttpMethod.GET.matches(method)) {
+            return resolveGetRule(request, path);
+        }
+        return null;
+    }
+
+    private RuleMatch resolveGetRule(HttpServletRequest request, String path) {
+        if (path.startsWith(KANJI_DETAIL_PREFIX)
                 && path.length() > KANJI_DETAIL_PREFIX.length()) {
             return new RuleMatch("kanji_detail", resolvePrincipalOrIpKey(request), properties.getKanjiDetail());
+        }
+        if (isJlptTopicSubpath(path, JLPT_QUIZ_SUFFIX)) {
+            return new RuleMatch("jlpt_quiz", resolvePrincipalOrIpKey(request), properties.getJlptQuiz());
         }
         return null;
     }
@@ -100,6 +112,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if ("/auth/register/verify-otp".equals(path)) {
             return new RuleMatch("verify_otp_ip", "ip:" + resolveClientIp(request), properties.getVerifyOtpIp());
         }
+        return resolveContentPostRule(request, path);
+    }
+
+    private RuleMatch resolveContentPostRule(HttpServletRequest request, String path) {
         if ("/translate".equals(path)) {
             return new RuleMatch("translate", resolvePrincipalOrIpKey(request), properties.getTranslate());
         }
@@ -111,7 +127,23 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return new RuleMatch("shadowing_translate", resolvePrincipalOrIpKey(request),
                     properties.getShadowingTranslate());
         }
+        if (isJlptTopicSubpath(path, JLPT_QUIZ_SUBMIT_SUFFIX)) {
+            return new RuleMatch("jlpt_quiz_submit", resolvePrincipalOrIpKey(request),
+                    properties.getJlptQuizSubmit());
+        }
         return null;
+    }
+
+    private boolean isJlptTopicSubpath(String path, String suffix) {
+        if (!path.startsWith(JLPT_TOPICS_PREFIX) || !path.endsWith(suffix)) {
+            return false;
+        }
+        int idEnd = path.length() - suffix.length();
+        if (idEnd <= JLPT_TOPICS_PREFIX.length()) {
+            return false;
+        }
+        String topicIdSegment = path.substring(JLPT_TOPICS_PREFIX.length(), idEnd);
+        return topicIdSegment.indexOf('/') < 0;
     }
 
     private String resolveServletPath(HttpServletRequest request) {

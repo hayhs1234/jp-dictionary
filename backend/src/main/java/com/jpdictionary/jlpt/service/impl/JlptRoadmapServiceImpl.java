@@ -10,6 +10,7 @@ import com.jpdictionary.flashcard.entity.Flashcard;
 import com.jpdictionary.flashcard.enums.FlashcardType;
 import com.jpdictionary.flashcard.repository.DeckRepository;
 import com.jpdictionary.flashcard.repository.FlashcardRepository;
+import com.jpdictionary.jlpt.dto.JlptCatalogSnapshot;
 import com.jpdictionary.jlpt.dto.JlptGrammarItemDto;
 import com.jpdictionary.jlpt.dto.JlptItemProgressDto;
 import com.jpdictionary.jlpt.dto.JlptKanjiItemDto;
@@ -20,6 +21,7 @@ import com.jpdictionary.jlpt.dto.JlptQuizQuestionFeedbackDto;
 import com.jpdictionary.jlpt.dto.JlptQuizResultDto;
 import com.jpdictionary.jlpt.dto.JlptTopicDetailDto;
 import com.jpdictionary.jlpt.dto.JlptTopicQuizDto;
+import com.jpdictionary.jlpt.dto.JlptTopicSnapshot;
 import com.jpdictionary.jlpt.dto.JlptTopicSummaryDto;
 import com.jpdictionary.jlpt.dto.JlptVocabItemDto;
 import com.jpdictionary.jlpt.dto.SaveTopicToFlashcardRequest;
@@ -37,7 +39,6 @@ import com.jpdictionary.jlpt.enums.JlptProgressStatus;
 import com.jpdictionary.jlpt.enums.JlptSkillType;
 import com.jpdictionary.jlpt.repository.JlptGrammarPointRepository;
 import com.jpdictionary.jlpt.repository.JlptQuizQuestionRepository;
-import com.jpdictionary.jlpt.repository.JlptTopicItemProjection;
 import com.jpdictionary.jlpt.repository.JlptTopicKanjiItemRepository;
 import com.jpdictionary.jlpt.repository.JlptTopicRepository;
 import com.jpdictionary.jlpt.repository.JlptTopicVocabItemRepository;
@@ -54,7 +55,6 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -74,6 +74,7 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
     private final JlptTopicKanjiItemRepository kanjiItemRepository;
     private final JlptGrammarPointRepository grammarPointRepository;
     private final JlptQuizQuestionRepository quizQuestionRepository;
+    private final JlptCatalogCacheService catalogCacheService;
     private final UserJlptItemProgressRepository itemProgressRepository;
     private final UserJlptTopicQuizResultRepository quizResultRepository;
     private final UserRepository userRepository;
@@ -83,16 +84,16 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
     @Override
     @Transactional(readOnly = true)
     public List<JlptLevelOverviewDto> getRoadmapOverview(String userIdentifier) {
-        List<JlptTopic> allTopics = topicRepository.findAllByPublishedTrueOrderByDisplayOrderAscIdAsc();
-        Map<String, List<JlptTopic>> topicsByLevel = allTopics.stream()
-                .collect(Collectors.groupingBy(JlptTopic::getJlptLevel));
+        JlptCatalogSnapshot catalog = catalogCacheService.getRoadmapCatalog();
+        Map<String, List<JlptTopicSnapshot>> topicsByLevel = catalog.topics().stream()
+                .collect(Collectors.groupingBy(JlptTopicSnapshot::jlptLevel));
 
         UserProgressSnapshot snapshot = loadUserProgressSnapshot(userIdentifier);
         List<JlptLevelOverviewDto> overviews = new ArrayList<>(JlptLevel.values().length);
 
         for (JlptLevel level : JlptLevel.values()) {
-            List<JlptTopic> levelTopics = topicsByLevel.getOrDefault(level.getCode(), Collections.emptyList());
-            overviews.add(buildLevelOverview(level, levelTopics, snapshot));
+            List<JlptTopicSnapshot> levelTopics = topicsByLevel.getOrDefault(level.getCode(), Collections.emptyList());
+            overviews.add(buildLevelOverview(level, levelTopics, catalog, snapshot));
         }
         return overviews;
     }
@@ -105,8 +106,10 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
             throw new ResourceNotFoundException("Không tìm thấy cấp độ JLPT: " + levelCode);
         }
 
-        List<JlptTopic> topics = topicRepository
-                .findAllByJlptLevelAndPublishedTrueOrderBySkillTypeAscDisplayOrderAscIdAsc(level.getCode());
+        JlptCatalogSnapshot catalog = catalogCacheService.getRoadmapCatalog();
+        List<JlptTopicSnapshot> topics = catalog.topics().stream()
+                .filter(topic -> level.getCode().equals(topic.jlptLevel()))
+                .toList();
         if (topics.isEmpty()) {
             return JlptLevelDetailDto.builder()
                     .level(level.getCode())
@@ -120,7 +123,7 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
         }
 
         UserProgressSnapshot snapshot = loadUserProgressSnapshot(userIdentifier);
-        LevelTopicBuckets buckets = buildLevelTopicBuckets(level.getCode(), topics, snapshot);
+        LevelTopicBuckets buckets = buildLevelTopicBuckets(topics, catalog, snapshot);
 
         return JlptLevelDetailDto.builder()
                 .level(level.getCode())
@@ -175,12 +178,12 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
         } else if (topic.getSkillType() == JlptSkillType.VOCAB) {
             questions = JlptQuizBuilder.buildVocabQuestions(
                     vocabItemRepository.findAllWithEntryByTopicId(topicId),
-                    vocabItemRepository.findAllWithEntryByLevel(topic.getJlptLevel())
+                    catalogCacheService.getVocabDistractorPool(topic.getJlptLevel())
             );
         } else {
             questions = JlptQuizBuilder.buildKanjiQuestions(
                     kanjiItemRepository.findAllWithKanjiByTopicId(topicId),
-                    kanjiItemRepository.findAllWithKanjiByLevel(topic.getJlptLevel())
+                    catalogCacheService.getKanjiDistractorPool(topic.getJlptLevel())
             );
         }
 
@@ -403,7 +406,8 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
 
     private JlptLevelOverviewDto buildLevelOverview(
             JlptLevel level,
-            List<JlptTopic> topics,
+            List<JlptTopicSnapshot> topics,
+            JlptCatalogSnapshot catalog,
             UserProgressSnapshot snapshot
     ) {
         if (topics.isEmpty()) {
@@ -415,7 +419,7 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
                     .build();
         }
 
-        LevelTopicBuckets buckets = buildLevelTopicBuckets(level.getCode(), topics, snapshot);
+        LevelTopicBuckets buckets = buildLevelTopicBuckets(topics, catalog, snapshot);
         int totalItems = buckets.totalVocab + buckets.totalKanji + buckets.totalGrammar;
         int learnedItems = buckets.learnedVocab + buckets.learnedKanji + buckets.learnedGrammar;
 
@@ -438,20 +442,16 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
     }
 
     private LevelTopicBuckets buildLevelTopicBuckets(
-            String levelCode,
-            List<JlptTopic> topics,
+            List<JlptTopicSnapshot> topics,
+            JlptCatalogSnapshot catalog,
             UserProgressSnapshot snapshot
     ) {
-        Map<Long, List<Long>> vocabMap = groupTopicItems(vocabItemRepository.findTopicItemPairsByLevel(levelCode));
-        Map<Long, List<Long>> kanjiMap = groupTopicItems(kanjiItemRepository.findTopicItemPairsByLevel(levelCode));
-        Map<Long, List<Long>> grammarMap = groupTopicItems(grammarPointRepository.findTopicItemPairsByLevel(levelCode));
-
         LevelTopicBuckets buckets = new LevelTopicBuckets();
-        for (JlptTopic topic : topics) {
-            List<Long> itemIds = resolveItemIdsForTopic(topic, vocabMap, kanjiMap, grammarMap);
-            Set<Long> learnedSet = snapshot.learnedBySkill.getOrDefault(topic.getSkillType(), Collections.emptySet());
+        for (JlptTopicSnapshot topic : topics) {
+            List<Long> itemIds = resolveItemIdsForTopic(topic, catalog);
+            Set<Long> learnedSet = snapshot.learnedBySkill.getOrDefault(topic.skillType(), Collections.emptySet());
             int learnedCount = (int) itemIds.stream().filter(learnedSet::contains).count();
-            UserJlptTopicQuizResult quizResult = snapshot.quizByTopicId.get(topic.getId());
+            UserJlptTopicQuizResult quizResult = snapshot.quizByTopicId.get(topic.id());
 
             JlptTopicSummaryDto summary = JlptEntryMapper.toTopicSummaryDto(
                     topic,
@@ -459,35 +459,19 @@ public class JlptRoadmapServiceImpl implements JlptRoadmapService {
                     learnedCount,
                     quizResult
             );
-            buckets.addTopic(topic.getSkillType(), summary, itemIds.size(), learnedCount);
+            buckets.addTopic(topic.skillType(), summary, itemIds.size(), learnedCount);
         }
         return buckets;
     }
 
-    private List<Long> resolveItemIdsForTopic(
-            JlptTopic topic,
-            Map<Long, List<Long>> vocabMap,
-            Map<Long, List<Long>> kanjiMap,
-            Map<Long, List<Long>> grammarMap
-    ) {
-        if (topic.getSkillType() == JlptSkillType.VOCAB) {
-            return vocabMap.getOrDefault(topic.getId(), Collections.emptyList());
+    private List<Long> resolveItemIdsForTopic(JlptTopicSnapshot topic, JlptCatalogSnapshot catalog) {
+        if (topic.skillType() == JlptSkillType.VOCAB) {
+            return catalog.vocabItemIdsByTopic().getOrDefault(topic.id(), Collections.emptyList());
         }
-        if (topic.getSkillType() == JlptSkillType.KANJI) {
-            return kanjiMap.getOrDefault(topic.getId(), Collections.emptyList());
+        if (topic.skillType() == JlptSkillType.KANJI) {
+            return catalog.kanjiItemIdsByTopic().getOrDefault(topic.id(), Collections.emptyList());
         }
-        return grammarMap.getOrDefault(topic.getId(), Collections.emptyList());
-    }
-
-    private Map<Long, List<Long>> groupTopicItems(List<JlptTopicItemProjection> pairs) {
-        if (pairs == null || pairs.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        Map<Long, List<Long>> grouped = new HashMap<>();
-        for (JlptTopicItemProjection pair : pairs) {
-            grouped.computeIfAbsent(pair.getTopicId(), k -> new ArrayList<>()).add(pair.getItemId());
-        }
-        return grouped;
+        return catalog.grammarItemIdsByTopic().getOrDefault(topic.id(), Collections.emptyList());
     }
 
     private JlptTopicDetailDto buildVocabTopicDetail(

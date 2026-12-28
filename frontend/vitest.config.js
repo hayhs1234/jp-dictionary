@@ -15,7 +15,11 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    include: ['src/hooks/**/*.test.js'],
+    include: [
+      'src/hooks/**/*.test.js',
+      'src/components/**/*.test.jsx',
+      'src/pages/**/*.test.jsx',
+    ],
     clearMocks: true,
     restoreMocks: true,
   },

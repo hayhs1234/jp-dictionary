@@ -12,6 +12,7 @@ import com.jpdictionary.dictionary.service.util.PitchAccentFormatter;
 import com.jpdictionary.jlpt.dto.JlptGrammarExampleDto;
 import com.jpdictionary.jlpt.dto.JlptGrammarItemDto;
 import com.jpdictionary.jlpt.dto.JlptKanjiItemDto;
+import com.jpdictionary.jlpt.dto.JlptTopicSnapshot;
 import com.jpdictionary.jlpt.dto.JlptTopicSummaryDto;
 import com.jpdictionary.jlpt.dto.JlptVocabItemDto;
 import com.jpdictionary.jlpt.entity.JlptGrammarExample;
@@ -36,19 +37,28 @@ final class JlptEntryMapper {
             int learnedItems,
             UserJlptTopicQuizResult quizResult
     ) {
+        return toTopicSummaryDto(JlptTopicSnapshot.from(topic), totalItems, learnedItems, quizResult);
+    }
+
+    static JlptTopicSummaryDto toTopicSummaryDto(
+            JlptTopicSnapshot topic,
+            int totalItems,
+            int learnedItems,
+            UserJlptTopicQuizResult quizResult
+    ) {
         int safeTotal = Math.max(totalItems, 0);
         int safeLearned = Math.min(Math.max(learnedItems, 0), safeTotal);
         int percent = safeTotal == 0 ? 0 : (int) Math.round((safeLearned * 100.0) / safeTotal);
 
         return JlptTopicSummaryDto.builder()
-                .id(topic.getId())
-                .code(topic.getCode())
-                .jlptLevel(topic.getJlptLevel())
-                .skillType(topic.getSkillType().name())
-                .title(topic.getTitle())
-                .description(topic.getDescription())
-                .displayOrder(topic.getDisplayOrder() != null ? topic.getDisplayOrder() : 0)
-                .estimatedMinutes(topic.getEstimatedMinutes() != null ? topic.getEstimatedMinutes() : 15)
+                .id(topic.id())
+                .code(topic.code())
+                .jlptLevel(topic.jlptLevel())
+                .skillType(topic.skillType().name())
+                .title(topic.title())
+                .description(topic.description())
+                .displayOrder(topic.displayOrder() != null ? topic.displayOrder() : 0)
+                .estimatedMinutes(topic.estimatedMinutes() != null ? topic.estimatedMinutes() : 15)
                 .totalItems(safeTotal)
                 .learnedItems(safeLearned)
                 .completionPercent(percent)

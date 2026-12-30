@@ -19,6 +19,7 @@ public class UserPrincipal implements UserDetails {
     private final String password;
     private final Role role;
     private final boolean active;
+    private final int tokenVersion;
     private final Collection<? extends GrantedAuthority> authorities;
 
     public UserPrincipal(
@@ -29,12 +30,25 @@ public class UserPrincipal implements UserDetails {
             Role role,
             boolean active
     ) {
+        this(id, username, email, password, role, active, 0);
+    }
+
+    public UserPrincipal(
+            Long id,
+            String username,
+            String email,
+            String password,
+            Role role,
+            boolean active,
+            int tokenVersion
+    ) {
         this.id = id;
         this.username = username;
         this.email = email;
         this.password = password;
         this.role = role;
         this.active = active;
+        this.tokenVersion = tokenVersion;
         this.authorities = List.of(new SimpleGrantedAuthority(role.asAuthority()));
     }
 
@@ -45,7 +59,8 @@ public class UserPrincipal implements UserDetails {
                 user.getEmail(),
                 user.getPasswordHash(),
                 user.getRole(),
-                user.isActive()
+                user.isActive(),
+                user.getTokenVersion()
         );
     }
 

@@ -62,6 +62,20 @@ class SmtpOtpEmailServiceTest {
     }
 
     @Test
+    @DisplayName("Should build and send UTF-8 MimeMessage with password reset OTP code")
+    void testSendPasswordResetOtpSuccess() throws Exception {
+        MimeMessage mimeMessage = new MimeMessage(Session.getInstance(new Properties()));
+        when(mailSenderProvider.getIfAvailable()).thenReturn(javaMailSender);
+        when(javaMailSender.createMimeMessage()).thenReturn(mimeMessage);
+
+        smtpOtpEmailService.sendPasswordResetOtp("user@gmail.com", "Minh Anh", "987654", 5L);
+
+        verify(javaMailSender).send(mimeMessage);
+        assertEquals("[Komorebi] Mã OTP đặt lại mật khẩu", mimeMessage.getSubject());
+        assertTrue(mimeMessage.getAllRecipients()[0].toString().contains("user@gmail.com"));
+    }
+
+    @Test
     @DisplayName("Should throw EmailDeliveryException when SMTP credentials missing or send fails")
     void testSendRegistrationOtpFailures() {
         when(mailSenderProvider.getIfAvailable()).thenReturn(null);
@@ -82,4 +96,3 @@ class SmtpOtpEmailServiceTest {
                 () -> smtpOtpEmailService.sendRegistrationOtp("user@gmail.com", "Minh", "123456", 5L));
     }
 }
-

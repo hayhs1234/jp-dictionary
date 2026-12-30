@@ -11,6 +11,7 @@ const KanaPage = lazy(() => import('../pages/KanaPage.jsx'));
 const KanjiPage = lazy(() => import('../pages/KanjiPage.jsx'));
 const LoginPage = lazy(() => import('../pages/LoginPage.jsx'));
 const RegisterPage = lazy(() => import('../pages/RegisterPage.jsx'));
+const ForgotPasswordPage = lazy(() => import('../pages/ForgotPasswordPage.jsx'));
 const ProfilePage = lazy(() => import('../pages/ProfilePage.jsx'));
 const DecksPage = lazy(() => import('../pages/DecksPage.jsx'));
 const FlashcardStudyPage = lazy(() => import('../pages/FlashcardStudyPage.jsx'));
@@ -39,6 +40,7 @@ export default function AppRouter() {
         <Route path="community-decks/:deckId" element={<PublicDeckDetailPage />} />
         <Route path="login" element={<LoginPage />} />
         <Route path="register" element={<RegisterPage />} />
+        <Route path="forgot-password" element={<ForgotPasswordPage />} />
         <Route
           path="profile"
           element={

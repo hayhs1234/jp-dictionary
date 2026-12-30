@@ -17,6 +17,7 @@ import java.util.UUID;
 public class JwtService {
 
     private static final String BEARER_PREFIX = "Bearer ";
+    private static final String TOKEN_VERSION_CLAIM = "tv";
     private static final int MIN_SECRET_BYTES = 32;
 
     private final JwtProperties jwtProperties;
@@ -36,6 +37,7 @@ public class JwtService {
                 .claim("uid", principal.getId())
                 .claim("email", principal.getEmail())
                 .claim("role", principal.getRole().name())
+                .claim(TOKEN_VERSION_CLAIM, principal.getTokenVersion())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
                 .signWith(signingKey)
@@ -50,6 +52,11 @@ public class JwtService {
         return parseClaims(token).get("role", String.class);
     }
 
+    public int extractTokenVersion(String token) {
+        Integer version = parseClaims(token).get(TOKEN_VERSION_CLAIM, Integer.class);
+        return version != null ? version : 0;
+    }
+
     public Instant extractExpiration(String token) {
         return parseClaims(token).getExpiration().toInstant();
     }
@@ -57,7 +64,13 @@ public class JwtService {
     public boolean isTokenValid(String token, UserDetails userDetails) {
         String username = extractUsername(token);
         boolean matchesUser = username != null && username.equalsIgnoreCase(userDetails.getUsername());
-        return matchesUser && !isTokenExpired(token);
+        if (!matchesUser || isTokenExpired(token)) {
+            return false;
+        }
+        if (userDetails instanceof UserPrincipal principal) {
+            return extractTokenVersion(token) == principal.getTokenVersion();
+        }
+        return true;
     }
 
     public Optional<String> extractBearerToken(String authorizationHeader) {

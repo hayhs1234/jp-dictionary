@@ -2,9 +2,11 @@ package com.jpdictionary.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jpdictionary.auth.entity.PasswordReset;
 import com.jpdictionary.auth.entity.PendingRegistration;
 import com.jpdictionary.auth.entity.User;
 import com.jpdictionary.auth.enums.Role;
+import com.jpdictionary.auth.repository.PasswordResetRepository;
 import com.jpdictionary.auth.repository.PendingRegistrationRepository;
 import com.jpdictionary.auth.repository.UserRepository;
 import com.jpdictionary.auth.service.OtpEmailService;
@@ -87,6 +89,9 @@ class AuthSecurityIntegrationTest {
 
         @MockitoBean
         private PendingRegistrationRepository pendingRegistrationRepository;
+
+        @MockitoBean
+        private PasswordResetRepository passwordResetRepository;
 
         @MockitoBean
         private OtpEmailService otpEmailService;
@@ -502,6 +507,127 @@ class AuthSecurityIntegrationTest {
                                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "X-Custom-Unsafe-Header"))
                                 .andExpect(status().isForbidden())
                                 .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+        }
+
+        @Test
+        @DisplayName("Users can reset password via 3-step OTP flow, revoking old JWTs and preventing token reuse")
+        void testForgotPasswordFullFlowAndJwtRevocation() throws Exception {
+                AtomicReference<PasswordReset> storedReset = new AtomicReference<>();
+                when(userRepository.findByEmailIgnoreCase("user@komorebi.jp"))
+                                .thenReturn(Optional.of(standardUser));
+                when(userRepository.findByEmailIgnoreCase("missing@komorebi.jp"))
+                                .thenReturn(Optional.empty());
+                when(passwordResetRepository.findByEmailForUpdate("user@komorebi.jp"))
+                                .thenAnswer(inv -> Optional.ofNullable(storedReset.get()));
+                when(passwordResetRepository.save(any(PasswordReset.class))).thenAnswer(inv -> {
+                        PasswordReset row = inv.getArgument(0);
+                        if (row.getId() == null) {
+                                row.setId(50L);
+                        }
+                        storedReset.set(row);
+                        return row;
+                });
+                org.mockito.Mockito.doAnswer(inv -> {
+                        storedReset.set(null);
+                        return null;
+                }).when(passwordResetRepository).delete(any(PasswordReset.class));
+                when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+                // Unknown email returns explicit 404
+                mockMvc.perform(post("/auth/forgot-password")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"email\":\"missing@komorebi.jp\"}"))
+                                .andExpect(status().isNotFound())
+                                .andExpect(jsonPath("$.success").value(false))
+                                .andExpect(jsonPath("$.message").value("Tài khoản với email này không tồn tại."));
+
+                // Inactive account is rejected
+                User lockedUser = User.builder()
+                                .id(3L)
+                                .username("locked_user")
+                                .email("locked@komorebi.jp")
+                                .passwordHash(passwordEncoder.encode("Locked@123"))
+                                .displayName("Locked")
+                                .role(Role.USER)
+                                .active(false)
+                                .build();
+                when(userRepository.findByEmailIgnoreCase("locked@komorebi.jp"))
+                                .thenReturn(Optional.of(lockedUser));
+                mockMvc.perform(post("/auth/forgot-password")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"email\":\"locked@komorebi.jp\"}"))
+                                .andExpect(status().isBadRequest())
+                                .andExpect(jsonPath("$.success").value(false));
+
+                // Acquire old JWT before password reset
+                String oldToken = loginAndExtractToken("user@komorebi.jp", "User@123");
+                mockMvc.perform(get("/auth/me")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + oldToken))
+                                .andExpect(status().isOk());
+
+                // Step 1: Request OTP
+                ArgumentCaptor<String> otpCaptor = ArgumentCaptor.forClass(String.class);
+                doNothing().when(otpEmailService)
+                                .sendPasswordResetOtp(
+                                                eq("user@komorebi.jp"),
+                                                eq("Minh Anh"),
+                                                otpCaptor.capture(),
+                                                anyLong());
+
+                mockMvc.perform(post("/auth/forgot-password")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"email\":\"USER@komorebi.jp\"}"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.success").value(true))
+                                .andExpect(jsonPath("$.data.email").value("user@komorebi.jp"));
+
+                // Step 2: Verify OTP -> returns single-use resetToken
+                String verifyPayload = objectMapper.writeValueAsString(java.util.Map.of(
+                                "email", "user@komorebi.jp",
+                                "otp", otpCaptor.getValue()));
+                MvcResult verifyResult = mockMvc.perform(post("/auth/forgot-password/verify-otp")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(verifyPayload))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.success").value(true))
+                                .andExpect(jsonPath("$.data.resetToken").isNotEmpty())
+                                .andReturn();
+                String resetToken = objectMapper.readTree(verifyResult.getResponse().getContentAsString())
+                                .path("data").path("resetToken").asText();
+
+                // Step 3: Reset password with valid resetToken
+                String resetPayload = objectMapper.writeValueAsString(java.util.Map.of(
+                                "email", "user@komorebi.jp",
+                                "resetToken", resetToken,
+                                "newPassword", "NewUser@456"));
+                mockMvc.perform(post("/auth/forgot-password/reset")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(resetPayload))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.success").value(true));
+
+                // Reusing resetToken fails
+                mockMvc.perform(post("/auth/forgot-password/reset")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(resetPayload))
+                                .andExpect(status().isBadRequest())
+                                .andExpect(jsonPath("$.success").value(false));
+
+                // Old JWT is immediately revoked due to bumped token_version
+                mockMvc.perform(get("/auth/me")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + oldToken))
+                                .andExpect(status().isUnauthorized());
+
+                // Old password fails, new password succeeds
+                mockMvc.perform(post("/auth/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"identifier\":\"user@komorebi.jp\",\"password\":\"User@123\"}"))
+                                .andExpect(status().isUnauthorized());
+                mockMvc.perform(post("/auth/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"identifier\":\"user@komorebi.jp\",\"password\":\"NewUser@456\"}"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
         }
 
         private String loginAndExtractToken(String identifier, String password) throws Exception {

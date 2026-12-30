@@ -1,6 +1,7 @@
 package com.jpdictionary.dictionary;
 
 import com.jpdictionary.auth.repository.PendingRegistrationRepository;
+import com.jpdictionary.auth.repository.PasswordResetRepository;
 import com.jpdictionary.auth.repository.UserRepository;
 import com.jpdictionary.config.CacheConfig;
 import com.jpdictionary.dictionary.dto.KanjiBreakdownDto;
@@ -87,6 +88,9 @@ class DictionaryCachingIntegrationTest {
 
         @MockitoBean
         private PendingRegistrationRepository pendingRegistrationRepository;
+
+    @MockitoBean
+    private PasswordResetRepository passwordResetRepository;
 
         @MockitoBean
         private DictionaryEntryRepository entryRepository;

@@ -39,6 +39,30 @@ export const authService = {
     return unwrapData(res);
   },
 
+  async requestPasswordResetOtp({ email }) {
+    const res = await axiosClient.post('/auth/forgot-password', { email });
+    return unwrapData(res);
+  },
+
+  async resendPasswordResetOtp({ email }) {
+    const res = await axiosClient.post('/auth/forgot-password/resend-otp', { email });
+    return unwrapData(res);
+  },
+
+  async verifyPasswordResetOtp({ email, otp }) {
+    const res = await axiosClient.post('/auth/forgot-password/verify-otp', { email, otp });
+    return unwrapData(res);
+  },
+
+  async resetPassword({ email, resetToken, newPassword }) {
+    const res = await axiosClient.post('/auth/forgot-password/reset', {
+      email,
+      resetToken,
+      newPassword,
+    });
+    return unwrapData(res);
+  },
+
   async login({ identifier, password }) {
     const res = await axiosClient.post('/auth/login', { identifier, password });
     return unwrapData(res);

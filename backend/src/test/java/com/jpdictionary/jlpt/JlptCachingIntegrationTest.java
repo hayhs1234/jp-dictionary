@@ -1,6 +1,7 @@
 package com.jpdictionary.jlpt;
 
 import com.jpdictionary.auth.repository.PendingRegistrationRepository;
+import com.jpdictionary.auth.repository.PasswordResetRepository;
 import com.jpdictionary.auth.repository.UserRepository;
 import com.jpdictionary.config.CacheConfig;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
@@ -69,6 +70,9 @@ class JlptCachingIntegrationTest {
 
     @MockitoBean
     private PendingRegistrationRepository pendingRegistrationRepository;
+
+    @MockitoBean
+    private PasswordResetRepository passwordResetRepository;
 
     @MockitoBean
     private DictionaryEntryRepository entryRepository;

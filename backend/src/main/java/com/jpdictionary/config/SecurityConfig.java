@@ -51,6 +51,7 @@ public class SecurityConfig {
                             "/actuator/info",
                             "/auth/login",
                             "/auth/register/**",
+                            "/auth/forgot-password/**",
                             "/dictionary/**",
                             "/translate/**")
                             .permitAll()
@@ -70,8 +71,7 @@ public class SecurityConfig {
     }
 
     private void configureSwaggerAccess(
-            org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer<
-                    HttpSecurity>.AuthorizationManagerRequestMatcherRegistry auth) {
+            org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry auth) {
         var swaggerMatcher = auth.requestMatchers(
                 "/v3/api-docs/**",
                 "/swagger-ui/**",

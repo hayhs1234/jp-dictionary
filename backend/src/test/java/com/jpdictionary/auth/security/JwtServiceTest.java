@@ -47,7 +47,57 @@ class JwtServiceTest {
 
         assertEquals("komorebi_user", jwtService.extractUsername(token));
         assertEquals("USER", jwtService.extractRole(token));
+        assertEquals(0, jwtService.extractTokenVersion(token));
         assertTrue(jwtService.isTokenValid(token, principal));
+    }
+
+    @Test
+    @DisplayName("Should invalidate tokens whose token_version differs from principal")
+    void testTokenVersionRevocation() {
+        String tokenV0 = jwtService.generateAccessToken(principal);
+
+        UserPrincipal bumpedPrincipal = new UserPrincipal(
+                1L,
+                "komorebi_user",
+                "user@komorebi.jp",
+                "encoded",
+                Role.USER,
+                true,
+                1
+        );
+        assertFalse(jwtService.isTokenValid(tokenV0, bumpedPrincipal));
+
+        String tokenV1 = jwtService.generateAccessToken(bumpedPrincipal);
+        assertEquals(1, jwtService.extractTokenVersion(tokenV1));
+        assertTrue(jwtService.isTokenValid(tokenV1, bumpedPrincipal));
+        assertFalse(jwtService.isTokenValid(tokenV1, principal));
+    }
+
+    @Test
+    @DisplayName("Should treat legacy tokens without tv claim as version 0")
+    void testLegacyTokenWithoutVersionClaim() {
+        var key = io.jsonwebtoken.security.Keys.hmacShaKeyFor(
+                SECRET.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String legacyToken = io.jsonwebtoken.Jwts.builder()
+                .subject("komorebi_user")
+                .issuedAt(new java.util.Date())
+                .expiration(new java.util.Date(System.currentTimeMillis() + 3600000L))
+                .signWith(key)
+                .compact();
+
+        assertEquals(0, jwtService.extractTokenVersion(legacyToken));
+        assertTrue(jwtService.isTokenValid(legacyToken, principal));
+
+        UserPrincipal bumpedPrincipal = new UserPrincipal(
+                1L,
+                "komorebi_user",
+                "user@komorebi.jp",
+                "encoded",
+                Role.USER,
+                true,
+                1
+        );
+        assertFalse(jwtService.isTokenValid(legacyToken, bumpedPrincipal));
     }
 
     @Test

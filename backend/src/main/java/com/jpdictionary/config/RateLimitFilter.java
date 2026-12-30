@@ -112,6 +112,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if ("/auth/register/verify-otp".equals(path)) {
             return new RuleMatch("verify_otp_ip", "ip:" + resolveClientIp(request), properties.getVerifyOtpIp());
         }
+        if ("/auth/forgot-password".equals(path) || "/auth/forgot-password/resend-otp".equals(path)) {
+            return new RuleMatch(
+                    "forgot_password_ip", "ip:" + resolveClientIp(request), properties.getForgotPasswordIp());
+        }
+        if ("/auth/forgot-password/verify-otp".equals(path) || "/auth/forgot-password/reset".equals(path)) {
+            return new RuleMatch(
+                    "reset_password_ip", "ip:" + resolveClientIp(request), properties.getResetPasswordIp());
+        }
         return resolveContentPostRule(request, path);
     }
 

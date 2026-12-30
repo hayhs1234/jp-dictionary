@@ -138,5 +138,60 @@ describe('authService unit tests', () => {
     );
     assert.equal(extractApiError(null, 'Lỗi mặc định'), 'Lỗi mặc định');
   });
+
+  test('password reset helpers call expected endpoints and unwrap data', async () => {
+    const calls = [];
+    axiosClient.post = async (url, body) => {
+      calls.push({ url, body });
+      if (url === '/auth/forgot-password/verify-otp') {
+        return {
+          success: true,
+          data: { email: 'user@gmail.com', resetToken: 'reset-tok', expiresInSeconds: 600 },
+        };
+      }
+      if (url === '/auth/forgot-password/reset') {
+        return { success: true, data: null };
+      }
+      return {
+        success: true,
+        data: { email: 'user@gmail.com', expiresInSeconds: 300, resendCooldownSeconds: 60 },
+      };
+    };
+
+    const dispatch = await authService.requestPasswordResetOtp({ email: 'user@gmail.com' });
+    assert.equal(dispatch.expiresInSeconds, 300);
+
+    const resent = await authService.resendPasswordResetOtp({ email: 'user@gmail.com' });
+    assert.equal(resent.resendCooldownSeconds, 60);
+
+    const verified = await authService.verifyPasswordResetOtp({
+      email: 'user@gmail.com',
+      otp: '123456',
+    });
+    assert.equal(verified.resetToken, 'reset-tok');
+    assert.equal(verified.expiresInSeconds, 600);
+
+    const resetResult = await authService.resetPassword({
+      email: 'user@gmail.com',
+      resetToken: 'reset-tok',
+      newPassword: 'NewPassword1',
+    });
+    assert.equal(resetResult, null);
+
+    assert.deepEqual(
+      calls.map((c) => c.url),
+      [
+        '/auth/forgot-password',
+        '/auth/forgot-password/resend-otp',
+        '/auth/forgot-password/verify-otp',
+        '/auth/forgot-password/reset',
+      ]
+    );
+    assert.deepEqual(calls[3].body, {
+      email: 'user@gmail.com',
+      resetToken: 'reset-tok',
+      newPassword: 'NewPassword1',
+    });
+  });
 });
 

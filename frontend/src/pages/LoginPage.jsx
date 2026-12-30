@@ -16,6 +16,11 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState(
+    typeof location.state?.resetSuccessMessage === 'string'
+      ? location.state.resetSuccessMessage
+      : ''
+  );
 
   if (!isAuthBootstrapping && isAuthenticated) {
     return <Navigate to={redirectTo} replace />;
@@ -24,6 +29,7 @@ export default function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+    setSuccessMsg('');
 
     const cleanIdentifier = identifier.trim();
     if (!cleanIdentifier || !password) {
@@ -48,6 +54,7 @@ export default function LoginPage() {
     setIdentifier(demoIdentifier);
     setPassword(demoPassword);
     setErrorMsg('');
+    setSuccessMsg('');
   };
 
   const isDevEnv = typeof import.meta !== 'undefined' && Boolean(import.meta.env?.DEV);
@@ -130,6 +137,16 @@ export default function LoginPage() {
             </p>
           </div>
 
+          {successMsg && (
+            <div
+              role="status"
+              className="flex items-start space-x-2 p-3 rounded-lg bg-surface-container-low border-l-2 border-secondary text-on-surface text-body-sm"
+            >
+              <Icon name="check_circle" className="text-lg text-secondary shrink-0 mt-0.5" />
+              <span>{successMsg}</span>
+            </div>
+          )}
+
           {errorMsg && (
             <div
               role="alert"
@@ -167,12 +184,24 @@ export default function LoginPage() {
 
             {/* Password Input */}
             <div className="space-y-1.5">
-              <label
-                htmlFor="login-password"
-                className="block text-label-md font-label-md font-semibold text-on-surface"
-              >
-                Mật khẩu
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="login-password"
+                  className="block text-label-md font-label-md font-semibold text-on-surface"
+                >
+                  Mật khẩu
+                </label>
+                <Link
+                  to="/forgot-password"
+                  state={{
+                    from: location.state?.from,
+                    email: identifier.includes('@') ? identifier.trim() : '',
+                  }}
+                  className="text-label-sm font-semibold text-secondary hover:text-primary transition-colors"
+                >
+                  Quên mật khẩu?
+                </Link>
+              </div>
               <div className="relative flex items-center">
                 <span className="absolute left-3.5 text-on-surface-variant flex items-center pointer-events-none">
                   <Icon name="lock" className="text-xl" />

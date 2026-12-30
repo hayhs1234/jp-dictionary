@@ -2,6 +2,7 @@ package com.jpdictionary.config;
 
 import com.jpdictionary.auth.entity.User;
 import com.jpdictionary.auth.enums.Role;
+import com.jpdictionary.auth.repository.PasswordResetRepository;
 import com.jpdictionary.auth.repository.PendingRegistrationRepository;
 import com.jpdictionary.auth.repository.UserRepository;
 import com.jpdictionary.auth.security.JwtService;
@@ -73,6 +74,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.rate-limit.login-ip.window-seconds=60",
         "app.rate-limit.register-ip.limit=2",
         "app.rate-limit.register-ip.window-seconds=60",
+        "app.rate-limit.forgot-password-ip.limit=2",
+        "app.rate-limit.forgot-password-ip.window-seconds=60",
+        "app.rate-limit.reset-password-ip.limit=2",
+        "app.rate-limit.reset-password-ip.window-seconds=60",
         "app.rate-limit.translate.limit=2",
         "app.rate-limit.translate.window-seconds=60",
         "app.rate-limit.shadowing-import.limit=2",
@@ -101,6 +106,9 @@ class RateLimitSecurityIntegrationTest {
 
     @MockitoBean
     private PendingRegistrationRepository pendingRegistrationRepository;
+
+    @MockitoBean
+    private PasswordResetRepository passwordResetRepository;
 
     @MockitoBean
     private OtpEmailService otpEmailService;
@@ -405,6 +413,48 @@ class RateLimitSecurityIntegrationTest {
         mockMvc.perform(post("/jlpt/topics/1/quiz/submit")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(submitBody))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    @DisplayName("Should rate limit forgot-password and reset-password endpoints by IP")
+    void testForgotAndResetPasswordRateLimitBuckets() throws Exception {
+        when(userRepository.findByEmailIgnoreCase("unknown@komorebi.jp")).thenReturn(Optional.empty());
+
+        mockMvc.perform(post("/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"unknown@komorebi.jp\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("X-RateLimit-Limit", "2"))
+                .andExpect(header().string("X-RateLimit-Remaining", "1"));
+        mockMvc.perform(post("/auth/forgot-password/resend-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"unknown@komorebi.jp\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("X-RateLimit-Remaining", "0"));
+        mockMvc.perform(post("/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"unknown@komorebi.jp\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.success").value(false));
+
+        mockMvc.perform(post("/auth/forgot-password/verify-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"unknown@komorebi.jp\",\"otp\":\"123456\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("X-RateLimit-Limit", "2"))
+                .andExpect(header().string("X-RateLimit-Remaining", "1"));
+        mockMvc.perform(post("/auth/forgot-password/reset")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"unknown@komorebi.jp\",\"resetToken\":\"tok\",\"newPassword\":\"NewPass1\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("X-RateLimit-Remaining", "0"));
+        mockMvc.perform(post("/auth/forgot-password/reset")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"unknown@komorebi.jp\",\"resetToken\":\"tok\",\"newPassword\":\"NewPass1\"}"))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists("Retry-After"))
                 .andExpect(jsonPath("$.success").value(false));

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jpdictionary.auth.entity.User;
 import com.jpdictionary.auth.enums.Role;
 import com.jpdictionary.auth.repository.PendingRegistrationRepository;
+import com.jpdictionary.auth.repository.PasswordResetRepository;
 import com.jpdictionary.auth.repository.UserRepository;
 import com.jpdictionary.auth.service.OtpEmailService;
 import com.jpdictionary.dictionary.entity.DictionaryEntry;
@@ -84,6 +85,9 @@ class PublicDeckSecurityIntegrationTest {
 
     @MockitoBean
     private PendingRegistrationRepository pendingRegistrationRepository;
+
+    @MockitoBean
+    private PasswordResetRepository passwordResetRepository;
 
     @MockitoBean
     private OtpEmailService otpEmailService;

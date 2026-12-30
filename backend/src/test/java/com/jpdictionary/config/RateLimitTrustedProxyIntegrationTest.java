@@ -1,6 +1,7 @@
 package com.jpdictionary.config;
 
 import com.jpdictionary.auth.repository.PendingRegistrationRepository;
+import com.jpdictionary.auth.repository.PasswordResetRepository;
 import com.jpdictionary.auth.repository.UserRepository;
 import com.jpdictionary.auth.service.OtpEmailService;
 import com.jpdictionary.dictionary.repository.DictionaryEntryRepository;
@@ -62,6 +63,9 @@ class RateLimitTrustedProxyIntegrationTest {
 
     @MockitoBean
     private PendingRegistrationRepository pendingRegistrationRepository;
+
+    @MockitoBean
+    private PasswordResetRepository passwordResetRepository;
 
     @MockitoBean
     private OtpEmailService otpEmailService;

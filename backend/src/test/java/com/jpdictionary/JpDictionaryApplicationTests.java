@@ -1,6 +1,7 @@
 package com.jpdictionary;
 
 import com.jpdictionary.auth.repository.PendingRegistrationRepository;
+import com.jpdictionary.auth.repository.PasswordResetRepository;
 import com.jpdictionary.auth.repository.UserRepository;
 import com.jpdictionary.dictionary.repository.DictionaryEntryRepository;
 import com.jpdictionary.dictionary.repository.DictionaryFormRepository;
@@ -33,6 +34,9 @@ class JpDictionaryApplicationTests {
 
     @MockitoBean
     private PendingRegistrationRepository pendingRegistrationRepository;
+
+    @MockitoBean
+    private PasswordResetRepository passwordResetRepository;
 
     @MockitoBean
     private DictionaryEntryRepository dictionaryEntryRepository;

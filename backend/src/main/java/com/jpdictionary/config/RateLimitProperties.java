@@ -36,6 +36,7 @@ public class RateLimitProperties {
     private Policy kanjiExternal = new Policy(20, 60L);
     private Policy jlptQuiz = new Policy(30, 60L);
     private Policy jlptQuizSubmit = new Policy(20, 60L);
+    private Policy feedbackSubmit = new Policy(5, 900L);
 
     @Getter
     @Setter

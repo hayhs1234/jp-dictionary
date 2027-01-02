@@ -32,6 +32,8 @@ import com.jpdictionary.jlpt.repository.UserJlptTopicQuizResultRepository;
 import com.jpdictionary.jlpt.service.JlptRoadmapService;
 import com.jpdictionary.shadowing.repository.ShadowingSegmentRepository;
 import com.jpdictionary.shadowing.repository.ShadowingVideoRepository;
+import com.jpdictionary.feedback.repository.FeedbackRepository;
+import com.jpdictionary.notification.repository.NotificationRepository;
 import com.jpdictionary.shadowing.repository.UserShadowingHistoryRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -127,6 +129,12 @@ class JlptCachingIntegrationTest {
 
     @MockitoBean
     private UserShadowingHistoryRepository userShadowingHistoryRepository;
+
+    @MockitoBean
+    private FeedbackRepository feedbackRepository;
+
+    @MockitoBean
+    private NotificationRepository notificationRepository;
 
     @BeforeEach
     void clearAllCaches() {

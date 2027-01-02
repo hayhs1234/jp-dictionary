@@ -34,6 +34,8 @@ import com.jpdictionary.shadowing.provider.TranscriptProvider.CaptionCue;
 import com.jpdictionary.shadowing.provider.TranscriptProvider.TranscriptResult;
 import com.jpdictionary.shadowing.repository.ShadowingSegmentRepository;
 import com.jpdictionary.shadowing.repository.ShadowingVideoRepository;
+import com.jpdictionary.feedback.repository.FeedbackRepository;
+import com.jpdictionary.notification.repository.NotificationRepository;
 import com.jpdictionary.shadowing.repository.UserShadowingHistoryRepository;
 import com.jpdictionary.shadowing.repository.VideoSegmentCountProjection;
 import com.jpdictionary.shadowing.repository.VisibleHistoryRow;
@@ -167,6 +169,12 @@ class ShadowingSecurityIntegrationTest {
 
     @MockitoBean
     private UserShadowingHistoryRepository userShadowingHistoryRepository;
+
+    @MockitoBean
+    private FeedbackRepository feedbackRepository;
+
+    @MockitoBean
+    private NotificationRepository notificationRepository;
 
     @MockitoBean
     private TranscriptProvider transcriptProvider;

@@ -1,19 +1,67 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import Icon from '../components/common/Icon.jsx';
 import AdminShadowingSection from '../components/shadowing/AdminShadowingSection.jsx';
+import AdminFeedbackSection from '../components/feedback/AdminFeedbackSection.jsx';
 import authService, { extractApiError } from '../services/authService.js';
+import feedbackService from '../services/feedbackService.js';
 
 const PAGE_SIZE = 20;
+const VALID_TABS = new Set(['users', 'shadowing', 'feedback']);
+
+function normalizeTab(rawTab) {
+  return VALID_TABS.has(rawTab) ? rawTab : 'users';
+}
 
 export default function AdminUsersPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [users, setUsers] = useState([]);
   const [page, setPage] = useState(0);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
-  const [activeTab, setActiveTab] = useState('users'); // users | shadowing
+  const [pendingFeedbackCount, setPendingFeedbackCount] = useState(0);
+
+  const activeTab = normalizeTab(searchParams.get('tab'));
+  const initialFeedbackId = activeTab === 'feedback' ? searchParams.get('feedbackId') || '' : '';
+
+  const handleSelectTab = (nextTab) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === 'users') {
+      nextParams.delete('tab');
+    } else {
+      nextParams.set('tab', nextTab);
+    }
+    if (nextTab !== 'feedback') {
+      nextParams.delete('feedbackId');
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleClearInitialFeedbackId = useCallback(() => {
+    if (!searchParams.has('feedbackId')) return;
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('feedbackId');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    let active = true;
+    feedbackService
+      .listAdminFeedbacks({ status: 'PENDING', page: 0, size: 1 })
+      .then((data) => {
+        if (active && Number.isFinite(data?.pendingCount)) {
+          setPendingFeedbackCount(Math.max(0, Math.floor(data.pendingCount)));
+        }
+      })
+      .catch(() => {
+        // Non-blocking badge fetch.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -71,8 +119,8 @@ export default function AdminUsersPage() {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => setActiveTab('users')}
-          className={`px-3.5 py-1.5 rounded-lg text-label-sm font-semibold transition-colors ${
+          onClick={() => handleSelectTab('users')}
+          className={`px-3.5 py-1.5 rounded-lg text-label-sm font-semibold transition-colors cursor-pointer ${
             activeTab === 'users'
               ? 'bg-primary text-on-primary'
               : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
@@ -82,8 +130,8 @@ export default function AdminUsersPage() {
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('shadowing')}
-          className={`px-3.5 py-1.5 rounded-lg text-label-sm font-semibold transition-colors ${
+          onClick={() => handleSelectTab('shadowing')}
+          className={`px-3.5 py-1.5 rounded-lg text-label-sm font-semibold transition-colors cursor-pointer ${
             activeTab === 'shadowing'
               ? 'bg-primary text-on-primary'
               : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
@@ -91,10 +139,38 @@ export default function AdminUsersPage() {
         >
           Quản lý Video Shadowing
         </button>
+        <button
+          type="button"
+          onClick={() => handleSelectTab('feedback')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-label-sm font-semibold transition-colors cursor-pointer ${
+            activeTab === 'feedback'
+              ? 'bg-primary text-on-primary'
+              : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
+          }`}
+        >
+          <span>Quản lý Feedback</span>
+          {pendingFeedbackCount > 0 && (
+            <span
+              className={`min-w-[1.25rem] h-5 px-1.5 rounded-[9999px] text-[11px] font-bold inline-flex items-center justify-center ${
+                activeTab === 'feedback'
+                  ? 'bg-on-primary text-primary'
+                  : 'bg-error text-on-error'
+              }`}
+            >
+              {pendingFeedbackCount > 99 ? '99+' : pendingFeedbackCount}
+            </span>
+          )}
+        </button>
       </div>
 
       {activeTab === 'shadowing' ? (
         <AdminShadowingSection />
+      ) : activeTab === 'feedback' ? (
+        <AdminFeedbackSection
+          initialFeedbackId={initialFeedbackId}
+          onClearInitialFeedbackId={handleClearInitialFeedbackId}
+          onPendingCountChange={setPendingFeedbackCount}
+        />
       ) : (
         <>
           {errorMsg && (

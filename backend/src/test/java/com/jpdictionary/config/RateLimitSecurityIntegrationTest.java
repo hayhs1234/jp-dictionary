@@ -31,6 +31,8 @@ import com.jpdictionary.shadowing.dto.ShadowingVideoDetailDto;
 import com.jpdictionary.shadowing.dto.TranslateVideoResponseDto;
 import com.jpdictionary.shadowing.repository.ShadowingSegmentRepository;
 import com.jpdictionary.shadowing.repository.ShadowingVideoRepository;
+import com.jpdictionary.feedback.repository.FeedbackRepository;
+import com.jpdictionary.notification.repository.NotificationRepository;
 import com.jpdictionary.shadowing.repository.UserShadowingHistoryRepository;
 import com.jpdictionary.shadowing.service.ShadowingService;
 import com.jpdictionary.translation.dto.TranslateRequestDto;
@@ -175,6 +177,12 @@ class RateLimitSecurityIntegrationTest {
 
     @MockitoBean
     private UserShadowingHistoryRepository userShadowingHistoryRepository;
+
+    @MockitoBean
+    private FeedbackRepository feedbackRepository;
+
+    @MockitoBean
+    private NotificationRepository notificationRepository;
 
     @BeforeEach
     void setUpMocks() {

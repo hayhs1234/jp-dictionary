@@ -18,6 +18,7 @@ const FlashcardStudyPage = lazy(() => import('../pages/FlashcardStudyPage.jsx'))
 const PublicDecksPage = lazy(() => import('../pages/PublicDecksPage.jsx'));
 const PublicDeckDetailPage = lazy(() => import('../pages/PublicDeckDetailPage.jsx'));
 const AdminUsersPage = lazy(() => import('../pages/AdminUsersPage.jsx'));
+const FeedbackPage = lazy(() => import('../pages/FeedbackPage.jsx'));
 const JlptLevelDetailPage = lazy(() => import('../pages/JlptLevelDetailPage.jsx'));
 const JlptRoadmapOverviewPage = lazy(() => import('../pages/JlptRoadmapOverviewPage.jsx'));
 const ShadowingLibraryPage = lazy(() => import('../pages/ShadowingLibraryPage.jsx'));
@@ -62,6 +63,14 @@ export default function AppRouter() {
           element={
             <ProtectedRoute>
               <FlashcardStudyPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="feedback"
+          element={
+            <ProtectedRoute>
+              <FeedbackPage />
             </ProtectedRoute>
           }
         />

@@ -139,6 +139,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return new RuleMatch("jlpt_quiz_submit", resolvePrincipalOrIpKey(request),
                     properties.getJlptQuizSubmit());
         }
+        if ("/feedbacks".equals(path)) {
+            return new RuleMatch("feedback_submit", resolvePrincipalOrIpKey(request),
+                    properties.getFeedbackSubmit());
+        }
         return null;
     }
 

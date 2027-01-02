@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import OtpInput, { OTP_LENGTH } from '../components/auth/OtpInput.jsx';
 import Icon from '../components/common/Icon.jsx';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import authService, { extractApiError } from '../services/authService.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,72}$/;
-const OTP_LENGTH = 6;
 
 function formatCountdown(totalSeconds) {
   const safe = Math.max(0, Number(totalSeconds) || 0);
@@ -97,55 +97,6 @@ export default function ForgotPasswordPage() {
       );
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleOtpDigitChange = (index, rawValue) => {
-    const cleanDigits = rawValue.replace(/\D/g, '');
-    if (!cleanDigits) {
-      setOtpDigits((prev) => {
-        const next = [...prev];
-        next[index] = '';
-        return next;
-      });
-      return;
-    }
-
-    setOtpDigits((prev) => {
-      const next = [...prev];
-      if (cleanDigits.length > 1) {
-        for (let i = 0; i < OTP_LENGTH; i += 1) {
-          next[i] = cleanDigits[i] || '';
-        }
-      } else {
-        next[index] = cleanDigits;
-      }
-      return next;
-    });
-
-    if (cleanDigits.length > 1) {
-      const focusIdx = Math.min(cleanDigits.length - 1, OTP_LENGTH - 1);
-      otpInputRefs.current[focusIdx]?.focus();
-    } else if (index < OTP_LENGTH - 1) {
-      otpInputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpKeyDown = (index, e) => {
-    if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
-      otpInputRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const handleOtpPaste = (e) => {
-    const pasted = e.clipboardData?.getData('text')?.replace(/\D/g, '') || '';
-    if (!pasted) return;
-    e.preventDefault();
-    const nextDigits = Array.from({ length: OTP_LENGTH }, (_, idx) => pasted[idx] || '');
-    setOtpDigits(nextDigits);
-    const focusIdx = Math.min(pasted.length, OTP_LENGTH) - 1;
-    if (focusIdx >= 0) {
-      otpInputRefs.current[focusIdx]?.focus();
     }
   };
 
@@ -430,25 +381,11 @@ export default function ForgotPasswordPage() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-6 gap-2 sm:gap-3" onPaste={handleOtpPaste}>
-                  {otpDigits.map((digit, index) => (
-                    <input
-                      key={index}
-                      ref={(el) => {
-                        otpInputRefs.current[index] = el;
-                      }}
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete={index === 0 ? 'one-time-code' : 'off'}
-                      maxLength={6}
-                      aria-label={`Chữ số OTP thứ ${index + 1}`}
-                      value={digit}
-                      onChange={(e) => handleOtpDigitChange(index, e.target.value)}
-                      onKeyDown={(e) => handleOtpKeyDown(index, e)}
-                      className="w-full h-12 sm:h-14 text-center text-headline-md font-bold bg-surface-container-lowest border border-outline-variant focus:border-primary focus:ring-2 focus:ring-primary/20 rounded-xl text-on-surface transition-all"
-                    />
-                  ))}
-                </div>
+                <OtpInput
+                  digits={otpDigits}
+                  onChange={setOtpDigits}
+                  inputRefs={otpInputRefs}
+                />
               </div>
 
               <button

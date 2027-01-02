@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Icon from '../common/Icon.jsx';
+import NotificationBell from '../notification/NotificationBell.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 
 function getUserInitials(user) {
@@ -48,7 +49,8 @@ export default function Header() {
     if (
       location.pathname.startsWith('/profile') ||
       location.pathname.startsWith('/admin') ||
-      location.pathname.startsWith('/decks')
+      location.pathname.startsWith('/decks') ||
+      location.pathname.startsWith('/feedback')
     ) {
       navigate('/login');
     }
@@ -145,13 +147,7 @@ export default function Header() {
           )}
 
           {/* Icon actions */}
-          <button
-            type="button"
-            className="p-1 sm:p-1.5 text-on-surface-variant hover:text-primary hover:bg-surface-container-low rounded-lg transition-colors"
-            title="Thông báo"
-          >
-            <Icon name="notifications" className="text-lg sm:text-xl" />
-          </button>
+          {isAuthenticated && <NotificationBell />}
           <button
             type="button"
             className="p-1 sm:p-1.5 text-on-surface-variant hover:text-primary hover:bg-surface-container-low rounded-lg transition-colors"
@@ -278,6 +274,17 @@ export default function Header() {
                     >
                       <Icon name="public" className="text-lg text-secondary" />
                       <span>Kho bộ thẻ công khai</span>
+                    </Link>
+
+                    <Link
+                      to="/feedback"
+                      state={{ fromUrl: `${location.pathname}${location.search}` }}
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-lg text-body-sm font-medium text-on-surface hover:bg-surface-container-low hover:text-primary transition-colors"
+                    >
+                      <Icon name="feedback" className="text-lg text-secondary" />
+                      <span>Góp ý &amp; Báo lỗi</span>
                     </Link>
 
                     {isAdmin && (
